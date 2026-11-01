@@ -326,12 +326,22 @@ func applyAddressMode(dev *db.Device, client unifi.NetworkClient) {
 	dev.AssignedIP = ""
 }
 
-// HasValidIP reports whether ip is a non-empty, parseable IP address.
+// HasValidIP reports whether ip is a non-empty, parseable IPv4 address.
 // Devices are only synced to DNS while they have one; a blank or malformed
 // address (disconnected, mid-DHCP-negotiation, garbage from the API) takes
 // any existing record down instead of leaving it pointed at a stale value.
+// IPv6 doesn't count: the sync engine only ever publishes an A record
+// (applyChanges hardcodes Type: "A"), and Technitium rejects an A record
+// write with an IPv6 value ("Invalid IP address family") rather than
+// treating it as AAAA -- a dual-stack client surfacing its IPv6 address
+// instead of its IPv4 one (UniFi reports whichever "ip" it currently has)
+// would otherwise fail every write until its IPv4 address reappears.
 func HasValidIP(ip string) bool {
-	return ip != "" && net.ParseIP(ip) != nil
+	if ip == "" {
+		return false
+	}
+	parsed := net.ParseIP(ip)
+	return parsed != nil && parsed.To4() != nil
 }
 
 func shouldRemove(dev db.Device, now time.Time, cfg config.DNSConfig) bool {

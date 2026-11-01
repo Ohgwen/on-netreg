@@ -419,7 +419,13 @@ func TestReconcileRecreatesRecordWhenIPReturnsAfterBeingTakenDown(t *testing.T) 
 func TestHasValidIP(t *testing.T) {
 	cases := map[string]bool{
 		"192.168.1.1": true,
-		"::1":         true,
+		// IPv6 parses fine but isn't usable: the sync engine only ever
+		// writes an A record, and Technitium rejects an IPv6 value there
+		// with "Invalid IP address family" rather than treating it as
+		// AAAA.
+		"::1":         false,
+		"2001:db8::1": false,
+		"fe80::1":     false,
 		"":            false,
 		"not-an-ip":   false,
 		"999.1.1.1":   false,
