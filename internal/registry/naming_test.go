@@ -33,7 +33,7 @@ func TestSanitizeLabelTruncatesTo63(t *testing.T) {
 func TestResolvePrefersOverride(t *testing.T) {
 	override := "custom-name"
 	client := makeClient("10:bb:cc:dd:ee:ff", "Some Device", "some-hostname")
-	got := Resolve(client, &override, "{vendor}-{macsuffix}")
+	got := Resolve(client, &override, "", "{vendor}-{macsuffix}")
 	if got != "custom-name" {
 		t.Errorf("got %q, want %q", got, "custom-name")
 	}
@@ -41,7 +41,7 @@ func TestResolvePrefersOverride(t *testing.T) {
 
 func TestResolvePrefersUniFiNameOverHostname(t *testing.T) {
 	client := makeClient("10:bb:cc:dd:ee:ff", "Kitchen Speaker", "esp32")
-	got := Resolve(client, nil, "{vendor}-{macsuffix}")
+	got := Resolve(client, nil, "", "{vendor}-{macsuffix}")
 	if got != "kitchen-speaker" {
 		t.Errorf("got %q, want %q", got, "kitchen-speaker")
 	}
@@ -49,7 +49,7 @@ func TestResolvePrefersUniFiNameOverHostname(t *testing.T) {
 
 func TestResolveFallsBackOnGenericName(t *testing.T) {
 	client := makeClient("f4:f5:d8:11:22:33", "Unknown", "")
-	got := Resolve(client, nil, "{vendor}-{macsuffix}")
+	got := Resolve(client, nil, "", "{vendor}-{macsuffix}")
 	if got != "google-2233" {
 		t.Errorf("got %q, want %q", got, "google-2233")
 	}
@@ -57,9 +57,31 @@ func TestResolveFallsBackOnGenericName(t *testing.T) {
 
 func TestResolveFallsBackWhenBothBlank(t *testing.T) {
 	client := makeClient("10:bb:cc:11:22:33", "", "")
-	got := Resolve(client, nil, "{vendor}-{macsuffix}")
+	got := Resolve(client, nil, "", "{vendor}-{macsuffix}")
 	if got != "device-2233" {
 		t.Errorf("got %q, want %q", got, "device-2233")
+	}
+}
+
+// Some UniFi clients report "name" and "hostname" inconsistently between
+// polls -- one blank, the other not, swapping which -- which would
+// otherwise flip the resolved hostname (and so the DNS record) every sync
+// cycle forever. If the currently-published hostname is still one of the
+// values being reported, it must be kept even though it isn't the
+// higher-priority candidate this time around.
+func TestResolveStaysOnCurrentHostnameWhenStillReported(t *testing.T) {
+	client := makeClient("10:bb:cc:dd:ee:ff", "Home Assistant", "on-haos-03")
+	got := Resolve(client, nil, "on-haos-03", "{vendor}-{macsuffix}")
+	if got != "on-haos-03" {
+		t.Errorf("got %q, want %q", got, "on-haos-03")
+	}
+}
+
+func TestResolveSwitchesWhenCurrentHostnameNoLongerReported(t *testing.T) {
+	client := makeClient("10:bb:cc:dd:ee:ff", "Home Assistant", "on-haos-03")
+	got := Resolve(client, nil, "some-other-name", "{vendor}-{macsuffix}")
+	if got != "home-assistant" {
+		t.Errorf("got %q, want %q", got, "home-assistant")
 	}
 }
 

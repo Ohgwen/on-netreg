@@ -48,22 +48,40 @@ func isGenericName(name string) bool {
 	return genericNames[strings.ToLower(strings.TrimSpace(name))]
 }
 
-// Resolve derives the DNS hostname for a client: an explicit override wins,
-// then the sanitized UniFi-reported name/hostname (if present and not
-// generic), then a generated vendor+MAC-suffix fallback.
-func Resolve(client unifi.NetworkClient, override *string, fallbackPattern string) string {
+// Resolve derives the DNS hostname for a client: an explicit override wins;
+// otherwise, if the client's already-published hostname (current) is still
+// one of the names UniFi currently reports for it, that name is kept rather
+// than switching to a higher-priority candidate -- UniFi's "name" and
+// "hostname" fields are sometimes reported inconsistently between polls
+// for the same client (one blank, the other not, swapping which), and
+// without this check that would flip the DNS record between the two names
+// every sync cycle forever. Failing both of those, the sanitized
+// UniFi-reported name/hostname (if present and not generic) is used, then a
+// generated vendor+MAC-suffix fallback.
+func Resolve(client unifi.NetworkClient, override *string, current, fallbackPattern string) string {
 	if override != nil {
 		if s := SanitizeLabel(*override); s != "" {
 			return s
 		}
 	}
-	for _, candidate := range []string{client.Name, client.Hostname} {
-		if candidate == "" || isGenericName(candidate) {
+	var candidates []string
+	for _, raw := range []string{client.Name, client.Hostname} {
+		if raw == "" || isGenericName(raw) {
 			continue
 		}
-		if s := SanitizeLabel(candidate); s != "" {
-			return s
+		if s := SanitizeLabel(raw); s != "" {
+			candidates = append(candidates, s)
 		}
+	}
+	if current != "" {
+		for _, c := range candidates {
+			if c == current {
+				return current
+			}
+		}
+	}
+	if len(candidates) > 0 {
+		return candidates[0]
 	}
 	return fallbackName(client.MAC, fallbackPattern)
 }

@@ -143,10 +143,12 @@ func Reconcile(now time.Time, controllerID uint, existing []db.Device, seen []un
 		}
 
 		var override *string
+		var currentHostname string
 		if found {
 			override = existingDevice.OverrideHostname
+			currentHostname = existingDevice.Hostname
 		}
-		hostname := Disambiguate(Resolve(client, override, cfg.FallbackPattern), client.MAC, zone, taken)
+		hostname := Disambiguate(Resolve(client, override, currentHostname, cfg.FallbackPattern), client.MAC, zone, taken)
 		taken[TakenKey(zone, hostname)] = client.MAC
 
 		if !found {
