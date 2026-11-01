@@ -33,7 +33,17 @@ type fakeDNS struct {
 	deleteCalls []technitium.DeleteRecordRequest
 	ptrCalls    map[string]string // ip -> name
 
-	addErr, updateErr, deleteErr error
+	addErr, updateErr, deleteErr, getRecordsErr error
+
+	// records, keyed by "domain\x00zone", is what GetRecords returns.
+	records map[string][]technitium.DNSRecord
+}
+
+func (f *fakeDNS) GetRecords(ctx context.Context, domain, zone string, listZone bool) ([]technitium.DNSRecord, error) {
+	if f.getRecordsErr != nil {
+		return nil, f.getRecordsErr
+	}
+	return f.records[domain+"\x00"+zone], nil
 }
 
 func (f *fakeDNS) AddRecord(ctx context.Context, r technitium.AddRecordRequest) error {

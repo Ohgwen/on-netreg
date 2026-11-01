@@ -50,6 +50,7 @@ type DNSClient interface {
 	UpdateRecord(ctx context.Context, r technitium.UpdateRecordRequest) error
 	DeleteRecord(ctx context.Context, r technitium.DeleteRecordRequest) error
 	SetPTR(ctx context.Context, ip, name string, ttl int) error
+	GetRecords(ctx context.Context, domain, zone string, listZone bool) ([]technitium.DNSRecord, error)
 }
 
 type Engine struct {

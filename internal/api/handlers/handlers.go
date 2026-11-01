@@ -6,6 +6,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html/template"
 	"log/slog"
@@ -58,6 +59,8 @@ type Engine interface {
 	// it, so a change made in the UI reaches DNS within seconds.
 	Kick()
 	RepairPTRs(ctx context.Context) (netsync.PTRReport, error)
+	RepairRecords(ctx context.Context) (netsync.RecordsReport, error)
+	RepairDeviceRecord(ctx context.Context, mac string) error
 }
 
 // DNSClient is the subset of the Technitium client used to remove a
@@ -128,8 +131,9 @@ type pageData struct {
 	DeviceZones       []string
 
 	// device.html: the device's live DNS records, as Technitium has them
-	DNSRecords      []deviceRecord
-	DNSRecordsError string
+	DNSRecords        []deviceRecord
+	DNSRecordsError   string
+	RecordNeedsRepair bool
 
 	// events.html filters
 	Actors      []string
@@ -173,7 +177,9 @@ func (h *Handlers) Routes() http.Handler {
 	mux.HandleFunc("GET /events", h.events)
 	mux.HandleFunc("POST /sync", h.triggerSync)
 	mux.HandleFunc("POST /sync/ptr", h.repairPTRs)
+	mux.HandleFunc("POST /sync/records", h.repairRecords)
 	mux.HandleFunc("GET /devices/{id}", h.deviceDetail)
+	mux.HandleFunc("POST /devices/{id}/repair", h.repairDeviceRecord)
 	mux.HandleFunc("POST /devices/{id}/override", h.setOverride)
 	mux.HandleFunc("POST /devices/{id}/addressing", h.setAddressing)
 	mux.HandleFunc("POST /devices/{id}/push-name", h.pushName)
@@ -405,13 +411,21 @@ func (h *Handlers) deviceDetail(w http.ResponseWriter, r *http.Request) {
 		view.Network = network
 	}
 	records, recordsErr := h.deviceRecords(r.Context(), dev, aliases)
+	var needsRepair bool
+	for _, rec := range records {
+		if rec.Role == "address" && (rec.Missing || !rec.Matches()) {
+			needsRepair = true
+			break
+		}
+	}
 	data := pageData{
-		Title:      dev.EffectiveHostname(),
-		Device:     view,
-		Aliases:    aliases,
-		Events:     events,
-		DNSRecords: records,
-		Flash:      r.URL.Query().Get("flash"),
+		Title:             dev.EffectiveHostname(),
+		Device:            view,
+		Aliases:           aliases,
+		Events:            events,
+		DNSRecords:        records,
+		RecordNeedsRepair: needsRepair,
+		Flash:             r.URL.Query().Get("flash"),
 	}
 	if recordsErr != nil {
 		data.DNSRecordsError = recordsErr.Error()
@@ -494,6 +508,59 @@ func (h *Handlers) repairPTRs(w http.ResponseWriter, r *http.Request) {
 	}
 	h.logAudit(r, "", db.SyncEventPTR, flash, len(report.Errors) == 0)
 	http.Redirect(w, r, "/?flash="+url.QueryEscape(flash), http.StatusSeeOther)
+}
+
+// repairRecords recreates any address (A) record netreg believes it has
+// already published but that Technitium's live state doesn't actually
+// hold -- the one gap the regular sync cycle can't see on its own, since it
+// only compares against netreg's own last-known state, never the DNS
+// server's.
+func (h *Handlers) repairRecords(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+
+	report, err := h.Engine.RepairRecords(ctx)
+	if err != nil {
+		h.Logger.Error("DNS record repair failed", "error", err)
+		flash := "DNS record repair failed: " + err.Error()
+		h.logAudit(r, "", db.SyncEventRepair, flash, false)
+		http.Redirect(w, r, "/?flash="+url.QueryEscape(flash), http.StatusSeeOther)
+		return
+	}
+
+	flash := fmt.Sprintf("DNS records: checked %d, fixed %d.", report.Checked, len(report.Fixed))
+	if len(report.Fixed) > 0 {
+		flash += " " + summarize(report.Fixed, 5)
+	}
+	if len(report.Errors) > 0 {
+		flash += fmt.Sprintf(" %d failed: %s", len(report.Errors), summarize(report.Errors, 2))
+	}
+	h.logAudit(r, "", db.SyncEventRepair, flash, len(report.Errors) == 0)
+	http.Redirect(w, r, "/?flash="+url.QueryEscape(flash), http.StatusSeeOther)
+}
+
+// repairDeviceRecord recreates a single device's address record if
+// Technitium's live state doesn't match what netreg expects there.
+func (h *Handlers) repairDeviceRecord(w http.ResponseWriter, r *http.Request) {
+	dev, ok := h.deviceByID(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	flash := "DNS record repaired."
+	success := true
+	if err := h.Engine.RepairDeviceRecord(ctx, dev.MAC); err != nil {
+		success = errors.Is(err, netsync.ErrNothingToRepair)
+		if success {
+			flash = "DNS record already matched; nothing to repair."
+		} else {
+			flash = "DNS record repair failed: " + err.Error()
+		}
+	}
+	h.logAudit(r, dev.MAC, db.SyncEventRepair, flash, success)
+	http.Redirect(w, r, fmt.Sprintf("/devices/%d?flash=%s", dev.ID, url.QueryEscape(flash)), http.StatusSeeOther)
 }
 
 // summarize joins up to n items, noting how many more were left out.
