@@ -421,6 +421,17 @@ func (c *Client) CreateZone(ctx context.Context, zone, zoneType string) error {
 	return err
 }
 
+// IsNoZoneError reports whether err is Technitium saying a name isn't
+// inside any zone it hosts, which for a lookup just means "no records",
+// not a real failure.
+func IsNoZoneError(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "no such zone") || strings.Contains(s, "zone was not found") || strings.Contains(s, "no authoritative zone")
+}
+
 func cloneValues(v url.Values) url.Values {
 	out := make(url.Values, len(v))
 	for k, vals := range v {

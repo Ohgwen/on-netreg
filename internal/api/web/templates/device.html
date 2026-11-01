@@ -53,7 +53,14 @@
 </table>
 </div>
 
-<div class="section-head"><h2>DNS records</h2></div>
+<div class="section-head">
+  <h2>DNS records</h2>
+  {{if .RecordNeedsRepair}}
+  <form method="post" action="/devices/{{.Device.ID}}/repair" class="inline">
+    <button type="submit" title="Recreate the address record Technitium is missing or has wrong">Repair</button>
+  </form>
+  {{end}}
+</div>
 <div class="card">
 {{if .DNSRecordsError}}<p class="flash" role="status">Couldn't read records from the DNS server: {{.DNSRecordsError}}</p>{{end}}
 <div class="table-wrap">

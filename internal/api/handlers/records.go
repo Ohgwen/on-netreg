@@ -57,7 +57,7 @@ func (h *Handlers) deviceRecords(ctx context.Context, dev db.Device, aliases []a
 	// when there are none and netreg expects expected there.
 	lookup := func(name, zone, rtype, role, expected string) error {
 		records, err := dns.GetRecords(ctx, name, zone, false)
-		if err != nil && !isNoZone(err) {
+		if err != nil && !technitium.IsNoZoneError(err) {
 			return err
 		}
 		found := false
@@ -110,11 +110,4 @@ func (h *Handlers) deviceRecords(ctx context.Context, dev db.Device, aliases []a
 		}
 	}
 	return out, nil
-}
-
-// isNoZone reports whether err is Technitium saying the name isn't inside
-// any zone it hosts, which for a lookup just means "no records".
-func isNoZone(err error) bool {
-	s := strings.ToLower(err.Error())
-	return strings.Contains(s, "no such zone") || strings.Contains(s, "zone was not found") || strings.Contains(s, "no authoritative zone")
 }

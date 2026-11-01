@@ -187,14 +187,17 @@ const (
 
 	// Admin-driven actions, logged from the dashboard/settings handlers
 	// rather than the sync engine.
-	SyncEventOverride       SyncEventAction = "override"
-	SyncEventExclude        SyncEventAction = "exclude"
-	SyncEventInclude        SyncEventAction = "include"
-	SyncEventForget         SyncEventAction = "forget"
-	SyncEventManualSync     SyncEventAction = "manual_sync"
-	SyncEventAddressing     SyncEventAction = "addressing"
-	SyncEventPushName       SyncEventAction = "push_name"
-	SyncEventPTR            SyncEventAction = "ptr"
+	SyncEventOverride   SyncEventAction = "override"
+	SyncEventExclude    SyncEventAction = "exclude"
+	SyncEventInclude    SyncEventAction = "include"
+	SyncEventForget     SyncEventAction = "forget"
+	SyncEventManualSync SyncEventAction = "manual_sync"
+	SyncEventAddressing SyncEventAction = "addressing"
+	SyncEventPushName   SyncEventAction = "push_name"
+	SyncEventPTR        SyncEventAction = "ptr"
+	// SyncEventRepair logs a record recreated because the live Technitium
+	// state didn't match what netreg expected there (see Engine.RepairRecords).
+	SyncEventRepair         SyncEventAction = "repair"
 	SyncEventSettingsChange SyncEventAction = "settings_change"
 	SyncEventRegister       SyncEventAction = "register"
 	SyncEventAssign         SyncEventAction = "assign"

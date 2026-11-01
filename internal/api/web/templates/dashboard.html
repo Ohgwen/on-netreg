@@ -9,6 +9,9 @@
     <form method="post" action="/sync/ptr">
       <button type="submit" title="Point each published address's PTR record at its current hostname">Repair reverse DNS</button>
     </form>
+    <form method="post" action="/sync/records">
+      <button type="submit" title="Recreate any address record netreg expects but Technitium is missing or has wrong">Repair DNS records</button>
+    </form>
   </div>
 </div>
 {{if .Flash}}<p class="flash" role="status">{{.Flash}}</p>{{end}}

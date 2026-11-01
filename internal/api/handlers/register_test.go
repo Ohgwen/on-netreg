@@ -31,6 +31,10 @@ func (f *fakeEngine) Kick()                             { f.kicks++ }
 func (f *fakeEngine) RepairPTRs(ctx context.Context) (netsync.PTRReport, error) {
 	return netsync.PTRReport{}, nil
 }
+func (f *fakeEngine) RepairRecords(ctx context.Context) (netsync.RecordsReport, error) {
+	return netsync.RecordsReport{}, nil
+}
+func (f *fakeEngine) RepairDeviceRecord(ctx context.Context, mac string) error { return nil }
 
 type fakeDirectory struct{ users map[string]directory.User }
 

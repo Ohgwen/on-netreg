@@ -4,13 +4,13 @@ import "testing"
 
 func TestSanitizeLabel(t *testing.T) {
 	cases := map[string]string{
-		"Owen's iPhone":       "owen-s-iphone",
-		"  Living Room TV  ":  "living-room-tv",
-		"already-clean":       "already-clean",
-		"a--b---c":            "a-b-c",
-		"-leading-trailing-":  "leading-trailing",
-		"UPPER_CASE!!":        "upper-case",
-		"":                    "",
+		"Owen's iPhone":      "owen-s-iphone",
+		"  Living Room TV  ": "living-room-tv",
+		"already-clean":      "already-clean",
+		"a--b---c":           "a-b-c",
+		"-leading-trailing-": "leading-trailing",
+		"UPPER_CASE!!":       "upper-case",
+		"":                   "",
 	}
 	for in, want := range cases {
 		if got := SanitizeLabel(in); got != want {
