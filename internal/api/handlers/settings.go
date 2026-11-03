@@ -66,6 +66,7 @@ func (h *SettingsHandlers) Routes() http.Handler {
 	mux.HandleFunc("POST /settings/zones/create", h.createZone)
 
 	h.identitiesRoutes(mux)
+	h.apiKeysRoutes(mux)
 
 	return mux
 }
@@ -136,25 +137,32 @@ func (h *SettingsHandlers) saveGeneral(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-
 	removeDays, _ := strconv.Atoi(r.FormValue("remove_after_absence_days"))
 	pollInterval, err := time.ParseDuration(r.FormValue("poll_interval"))
 	if err != nil || pollInterval <= 0 {
 		pollInterval = config.Defaults().Unifi.PollInterval
 	}
-
-	row := db.AppSettings{
-		DefaultZone:            r.FormValue("default_zone"),
-		FallbackPattern:        r.FormValue("fallback_pattern"),
-		RemoveAfterAbsenceDays: removeDays,
-		PollInterval:           pollInterval,
-	}
-	if err := settings.SaveApp(h.DB, &row); err != nil {
+	if _, err := h.saveGeneralSettings(r, r.FormValue("default_zone"), r.FormValue("fallback_pattern"), removeDays, pollInterval); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.logAudit(r, db.SyncEventSettingsChange, "updated general settings")
 	http.Redirect(w, r, "/settings/?flash="+url.QueryEscape("Settings saved. The poll interval takes effect after a restart."), http.StatusSeeOther)
+}
+
+// saveGeneralSettings saves the AppSettings singleton and records the audit
+// event.
+func (h *SettingsHandlers) saveGeneralSettings(r *http.Request, defaultZone, fallbackPattern string, removeAfterAbsenceDays int, pollInterval time.Duration) (db.AppSettings, error) {
+	row := db.AppSettings{
+		DefaultZone:            defaultZone,
+		FallbackPattern:        fallbackPattern,
+		RemoveAfterAbsenceDays: removeAfterAbsenceDays,
+		PollInterval:           pollInterval,
+	}
+	if err := settings.SaveApp(h.DB, &row); err != nil {
+		return row, err
+	}
+	h.logAudit(r, db.SyncEventSettingsChange, "updated general settings")
+	return row, nil
 }
 
 // ---- UniFi controllers ----
@@ -219,12 +227,21 @@ func (h *SettingsHandlers) addController(w http.ResponseWriter, r *http.Request)
 	if ctrl.Site == "" {
 		ctrl.Site = "default"
 	}
-	if err := settings.SaveController(h.DB, h.SecretKey, &ctrl, r.FormValue("password")); err != nil {
+	if err := h.saveController(r, &ctrl, r.FormValue("password"), "added"); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("added unifi controller %q", ctrl.Name))
 	http.Redirect(w, r, "/settings/controllers?flash="+url.QueryEscape("Controller added."), http.StatusSeeOther)
+}
+
+// saveController persists ctrl (encrypting password if non-blank) and
+// records the audit event.
+func (h *SettingsHandlers) saveController(r *http.Request, ctrl *db.UnifiController, password, verb string) error {
+	if err := settings.SaveController(h.DB, h.SecretKey, ctrl, password); err != nil {
+		return err
+	}
+	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("%s unifi controller %q", verb, ctrl.Name))
+	return nil
 }
 
 func (h *SettingsHandlers) editController(w http.ResponseWriter, r *http.Request) {
@@ -245,11 +262,10 @@ func (h *SettingsHandlers) editController(w http.ResponseWriter, r *http.Request
 	ctrl.DefaultZone = r.FormValue("default_zone")
 	ctrl.Enabled = r.FormValue("enabled") == "on"
 
-	if err := settings.SaveController(h.DB, h.SecretKey, &ctrl, r.FormValue("password")); err != nil {
+	if err := h.saveController(r, &ctrl, r.FormValue("password"), "updated"); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("updated unifi controller %q", ctrl.Name))
 	http.Redirect(w, r, "/settings/controllers?flash="+url.QueryEscape("Controller updated."), http.StatusSeeOther)
 }
 
@@ -258,12 +274,19 @@ func (h *SettingsHandlers) deleteController(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	if err := h.DB.Delete(&ctrl).Error; err != nil {
+	if err := h.removeController(r, ctrl); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("deleted unifi controller %q", ctrl.Name))
 	http.Redirect(w, r, "/settings/controllers?flash="+url.QueryEscape("Controller deleted."), http.StatusSeeOther)
+}
+
+func (h *SettingsHandlers) removeController(r *http.Request, ctrl db.UnifiController) error {
+	if err := h.DB.Delete(&ctrl).Error; err != nil {
+		return err
+	}
+	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("deleted unifi controller %q", ctrl.Name))
+	return nil
 }
 
 func (h *SettingsHandlers) controllerClient(ctrl db.UnifiController) (*unifi.API, error) {
@@ -304,25 +327,32 @@ func (h *SettingsHandlers) refreshNetworks(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	client, err := h.controllerClient(ctrl)
+	networks, err := h.doRefreshNetworks(r, ctrl)
 	if err != nil {
 		http.Redirect(w, r, "/settings/controllers?flash="+url.QueryEscape("Refresh failed: "+err.Error()), http.StatusSeeOther)
 		return
 	}
+	http.Redirect(w, r, "/settings/controllers?flash="+url.QueryEscape(fmt.Sprintf("Found %d networks.", len(networks))), http.StatusSeeOther)
+}
 
+// doRefreshNetworks fetches ctrl's networks from UniFi and upserts them,
+// recording the audit event.
+func (h *SettingsHandlers) doRefreshNetworks(r *http.Request, ctrl db.UnifiController) ([]unifi.Network, error) {
+	client, err := h.controllerClient(ctrl)
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	networks, err := client.FetchNetworks(ctx)
 	if err != nil {
-		http.Redirect(w, r, "/settings/controllers?flash="+url.QueryEscape("Refresh failed: "+err.Error()), http.StatusSeeOther)
-		return
+		return nil, err
 	}
 	if err := settings.UpsertNetworks(h.DB, ctrl.ID, networks); err != nil {
-		http.Redirect(w, r, "/settings/controllers?flash="+url.QueryEscape("Refresh failed: "+err.Error()), http.StatusSeeOther)
-		return
+		return nil, err
 	}
 	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("refreshed networks for %q (%d found)", ctrl.Name, len(networks)))
-	http.Redirect(w, r, "/settings/controllers?flash="+url.QueryEscape(fmt.Sprintf("Found %d networks.", len(networks))), http.StatusSeeOther)
+	return networks, nil
 }
 
 // ---- Network -> zone mapping ----
@@ -343,30 +373,36 @@ func (h *SettingsHandlers) setNetworkZone(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	zone := r.FormValue("zone")
-	if newZone := r.FormValue("new_zone"); newZone != "" {
+	if _, err := h.applyNetworkZone(r, network, r.FormValue("zone"), r.FormValue("new_zone")); err != nil {
+		http.Redirect(w, r, "/settings/controllers?flash="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/settings/controllers?flash="+url.QueryEscape("Network zone updated."), http.StatusSeeOther)
+}
+
+// setNetworkZone sets network's zone to zone, or -- if newZone is set --
+// creates newZone on the Technitium server first and uses that. Records
+// the audit event and kicks a sync.
+func (h *SettingsHandlers) applyNetworkZone(r *http.Request, network db.UnifiNetwork, zone, newZone string) (db.UnifiNetwork, error) {
+	if newZone != "" {
 		client, err := h.technitiumClient()
 		if err != nil {
-			http.Redirect(w, r, "/settings/controllers?flash="+url.QueryEscape("Zone creation failed: "+err.Error()), http.StatusSeeOther)
-			return
+			return network, fmt.Errorf("zone creation failed: %w", err)
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
 		if err := client.CreateZone(ctx, newZone, "Primary"); err != nil {
-			http.Redirect(w, r, "/settings/controllers?flash="+url.QueryEscape("Zone creation failed: "+err.Error()), http.StatusSeeOther)
-			return
+			return network, fmt.Errorf("zone creation failed: %w", err)
 		}
 		zone = newZone
 	}
-
 	network.Zone = zone
 	if err := h.DB.Save(&network).Error; err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return network, err
 	}
 	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("set network %q zone to %q", network.Name, zone))
 	h.kick()
-	http.Redirect(w, r, "/settings/controllers?flash="+url.QueryEscape("Network zone updated."), http.StatusSeeOther)
+	return network, nil
 }
 
 // ---- Technitium connection ----
@@ -394,12 +430,21 @@ func (h *SettingsHandlers) saveTechnitium(w http.ResponseWriter, r *http.Request
 		CreatePTR:       r.FormValue("create_ptr") == "on",
 		VerifyDNSServer: r.FormValue("verify_dns_server"),
 	}
-	if err := settings.SaveTechnitium(h.DB, h.SecretKey, &row, r.FormValue("password")); err != nil {
+	if err := h.saveTechnitiumSettings(r, &row, r.FormValue("password")); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.logAudit(r, db.SyncEventSettingsChange, "updated technitium connection")
 	http.Redirect(w, r, "/settings/technitium?flash="+url.QueryEscape("Saved."), http.StatusSeeOther)
+}
+
+// saveTechnitiumSettings persists row (encrypting password if non-blank)
+// and records the audit event.
+func (h *SettingsHandlers) saveTechnitiumSettings(r *http.Request, row *db.TechnitiumSettings, password string) error {
+	if err := settings.SaveTechnitium(h.DB, h.SecretKey, row, password); err != nil {
+		return err
+	}
+	h.logAudit(r, db.SyncEventSettingsChange, "updated technitium connection")
+	return nil
 }
 
 func (h *SettingsHandlers) testTechnitium(w http.ResponseWriter, r *http.Request) {
@@ -446,20 +491,25 @@ func (h *SettingsHandlers) createZone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	zone := r.FormValue("zone")
-	zoneType := r.FormValue("type")
-
 	flash := fmt.Sprintf("Zone %q created.", zone)
-	client, err := h.technitiumClient()
-	if err != nil {
-		flash = "Failed: " + err.Error()
-	} else {
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-		defer cancel()
-		if err := client.CreateZone(ctx, zone, zoneType); err != nil {
-			flash = "Failed to create zone: " + err.Error()
-		} else {
-			h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("created DNS zone %q", zone))
-		}
+	if err := h.doCreateZone(r, zone, r.FormValue("type")); err != nil {
+		flash = "Failed to create zone: " + err.Error()
 	}
 	http.Redirect(w, r, "/settings/zones?flash="+url.QueryEscape(flash), http.StatusSeeOther)
+}
+
+// doCreateZone creates zone of zoneType on the Technitium server and
+// records the audit event.
+func (h *SettingsHandlers) doCreateZone(r *http.Request, zone, zoneType string) error {
+	client, err := h.technitiumClient()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if err := client.CreateZone(ctx, zone, zoneType); err != nil {
+		return err
+	}
+	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("created DNS zone %q", zone))
+	return nil
 }

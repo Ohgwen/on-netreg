@@ -93,20 +93,24 @@ func (h *SettingsHandlers) addIdentity(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	ident := db.Identity{
-		Name: r.FormValue("name"),
-		Zone: r.FormValue("zone"),
-	}
-	if ident.Name == "" || ident.Zone == "" {
-		http.Redirect(w, r, "/settings/identities?flash="+url.QueryEscape("Name and zone are required."), http.StatusSeeOther)
+	if _, err := h.createIdentity(r, r.FormValue("name"), r.FormValue("zone")); err != nil {
+		h.formFailed(w, r, "/settings/identities", err)
 		return
+	}
+	http.Redirect(w, r, "/settings/identities?flash="+url.QueryEscape("Identity created. Add its member MAC addresses below."), http.StatusSeeOther)
+}
+
+// createIdentity saves a new Identity and records the audit event.
+func (h *SettingsHandlers) createIdentity(r *http.Request, name, zone string) (db.Identity, error) {
+	ident := db.Identity{Name: name, Zone: zone}
+	if ident.Name == "" || ident.Zone == "" {
+		return ident, inputError("Name and zone are required.")
 	}
 	if err := h.DB.Create(&ident).Error; err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return ident, err
 	}
 	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("created identity %q", ident.Name))
-	http.Redirect(w, r, "/settings/identities?flash="+url.QueryEscape("Identity created. Add its member MAC addresses below."), http.StatusSeeOther)
+	return ident, nil
 }
 
 func (h *SettingsHandlers) editIdentity(w http.ResponseWriter, r *http.Request) {
@@ -118,22 +122,29 @@ func (h *SettingsHandlers) editIdentity(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-
-	ident.Name = r.FormValue("name")
-	ident.Zone = r.FormValue("zone")
-	if override := r.FormValue("override_hostname"); override != "" {
-		ident.OverrideHostname = &override
-	} else {
-		ident.OverrideHostname = nil
+	var override *string
+	if v := r.FormValue("override_hostname"); v != "" {
+		override = &v
 	}
-	ident.Excluded = r.FormValue("excluded") == "on"
-
-	if err := h.DB.Save(&ident).Error; err != nil {
+	ident, err := h.saveIdentity(r, ident, r.FormValue("name"), r.FormValue("zone"), override, r.FormValue("excluded") == "on")
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("updated identity %q", ident.Name))
 	http.Redirect(w, r, "/settings/identities?flash="+url.QueryEscape("Identity updated."), http.StatusSeeOther)
+}
+
+// saveIdentity updates ident's editable fields and records the audit event.
+func (h *SettingsHandlers) saveIdentity(r *http.Request, ident db.Identity, name, zone string, override *string, excluded bool) (db.Identity, error) {
+	ident.Name = name
+	ident.Zone = zone
+	ident.OverrideHostname = override
+	ident.Excluded = excluded
+	if err := h.DB.Save(&ident).Error; err != nil {
+		return ident, err
+	}
+	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("updated identity %q", ident.Name))
+	return ident, nil
 }
 
 // deleteIdentity removes an Identity and its members. If it currently has a
@@ -144,7 +155,16 @@ func (h *SettingsHandlers) deleteIdentity(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	if err := h.removeIdentity(r, ident); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/settings/identities?flash="+url.QueryEscape("Identity deleted."), http.StatusSeeOther)
+}
 
+// removeIdentity deletes ident and its members, taking its live DNS record
+// down immediately if it had one, and records the audit event.
+func (h *SettingsHandlers) removeIdentity(r *http.Request, ident db.Identity) error {
 	if ident.DNSRecordSynced && ident.Zone != "" {
 		client, err := h.technitiumClient()
 		if err != nil {
@@ -165,19 +185,16 @@ func (h *SettingsHandlers) deleteIdentity(w http.ResponseWriter, r *http.Request
 	}
 
 	if err := h.DB.Where("identity_id = ?", ident.ID).Delete(&db.IdentityMember{}).Error; err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return err
 	}
 	if err := h.DB.Model(&db.Device{}).Where("identity_id = ?", ident.ID).Update("identity_id", nil).Error; err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return err
 	}
 	if err := h.DB.Delete(&ident).Error; err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return err
 	}
 	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("deleted identity %q", ident.Name))
-	http.Redirect(w, r, "/settings/identities?flash="+url.QueryEscape("Identity deleted."), http.StatusSeeOther)
+	return nil
 }
 
 // addIdentityMember adds a MAC address as a member of an Identity. If a
@@ -201,15 +218,21 @@ func (h *SettingsHandlers) addIdentityMember(w http.ResponseWriter, r *http.Requ
 	}
 	priority, _ := strconv.Atoi(r.FormValue("priority"))
 
-	member := db.IdentityMember{
-		IdentityID: ident.ID,
-		MAC:        mac,
-		Priority:   priority,
-		Label:      r.FormValue("label"),
-	}
-	if err := h.DB.Create(&member).Error; err != nil {
+	if _, err := h.addMember(r, ident, mac, priority, r.FormValue("label")); err != nil {
 		http.Redirect(w, r, "/settings/identities?flash="+url.QueryEscape("Failed to add member: "+err.Error()), http.StatusSeeOther)
 		return
+	}
+	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("added %s to identity %q", mac, ident.Name))
+	http.Redirect(w, r, "/settings/identities?flash="+url.QueryEscape("Member added."), http.StatusSeeOther)
+}
+
+// addMember adds mac as a member of ident. If a Device row already exists
+// for that MAC and had a synced DNS record of its own, that record is
+// deleted immediately -- the identity now speaks for it.
+func (h *SettingsHandlers) addMember(r *http.Request, ident db.Identity, mac string, priority int, label string) (db.IdentityMember, error) {
+	member := db.IdentityMember{IdentityID: ident.ID, MAC: mac, Priority: priority, Label: label}
+	if err := h.DB.Create(&member).Error; err != nil {
+		return member, err
 	}
 
 	var dev db.Device
@@ -235,13 +258,10 @@ func (h *SettingsHandlers) addIdentityMember(w http.ResponseWriter, r *http.Requ
 		}
 		dev.IdentityID = &ident.ID
 		if err := h.DB.Save(&dev).Error; err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
+			return member, err
 		}
 	}
-
-	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("added %s to identity %q", mac, ident.Name))
-	http.Redirect(w, r, "/settings/identities?flash="+url.QueryEscape("Member added."), http.StatusSeeOther)
+	return member, nil
 }
 
 func (h *SettingsHandlers) memberByID(w http.ResponseWriter, r *http.Request) (db.IdentityMember, bool) {
@@ -268,14 +288,22 @@ func (h *SettingsHandlers) editIdentityMember(w http.ResponseWriter, r *http.Req
 		return
 	}
 	priority, _ := strconv.Atoi(r.FormValue("priority"))
-	member.Priority = priority
-	member.Label = r.FormValue("label")
-	if err := h.DB.Save(&member).Error; err != nil {
+	if _, err := h.saveMember(r, member, priority, r.FormValue("label")); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("updated identity member %s", member.MAC))
 	http.Redirect(w, r, "/settings/identities?flash="+url.QueryEscape("Member updated."), http.StatusSeeOther)
+}
+
+// saveMember updates member's editable fields and records the audit event.
+func (h *SettingsHandlers) saveMember(r *http.Request, member db.IdentityMember, priority int, label string) (db.IdentityMember, error) {
+	member.Priority = priority
+	member.Label = label
+	if err := h.DB.Save(&member).Error; err != nil {
+		return member, err
+	}
+	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("updated identity member %s", member.MAC))
+	return member, nil
 }
 
 // deleteIdentityMember removes a MAC from an Identity. Its Device row (if
@@ -285,14 +313,22 @@ func (h *SettingsHandlers) deleteIdentityMember(w http.ResponseWriter, r *http.R
 	if !ok {
 		return
 	}
-	if err := h.DB.Delete(&member).Error; err != nil {
+	if err := h.removeMember(r, member); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	http.Redirect(w, r, "/settings/identities?flash="+url.QueryEscape("Member removed."), http.StatusSeeOther)
+}
+
+// removeMember deletes member and clears its device's IdentityID, if any,
+// and records the audit event.
+func (h *SettingsHandlers) removeMember(r *http.Request, member db.IdentityMember) error {
+	if err := h.DB.Delete(&member).Error; err != nil {
+		return err
 	}
 	if err := h.DB.Model(&db.Device{}).Where("mac = ?", member.MAC).Update("identity_id", nil).Error; err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return err
 	}
 	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("removed %s from identity", member.MAC))
-	http.Redirect(w, r, "/settings/identities?flash="+url.QueryEscape("Member removed."), http.StatusSeeOther)
+	return nil
 }

@@ -61,6 +61,14 @@ func toNetworkClient(c apiClient, online bool) NetworkClient {
 	if c.UseFixedIP && c.FixedIP != "" {
 		ip = c.FixedIP
 	}
+	// Some connected clients are listed without an "ip" -- notably IP phones
+	// on a tagged voice VLAN, which UniFi attributes to the port's native
+	// network and never resolves an address for -- while last_ip still holds
+	// the address it last learned. Use it for clients that are connected now;
+	// for offline ones it would just be a stale address.
+	if ip == "" && online {
+		ip = c.LastIP
+	}
 	return NetworkClient{
 		MAC:           macaddr.Normalize(c.MAC),
 		Name:          c.Name,

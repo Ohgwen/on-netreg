@@ -141,6 +141,25 @@ func run(configPath string, disableAuth bool, logger *slog.Logger) error {
 		return nil, fmt.Errorf("unifi controller %d not found or disabled", controllerID)
 	}
 
+	// /api/v1/... requests carry an API key instead of a session, so
+	// CurrentUser/IsAdmin must recognize one before falling back to the
+	// session-based values above -- that way the same Handlers/
+	// SettingsHandlers instances, and their existing audit-logging helpers,
+	// serve both the HTML dashboard and the JSON API unchanged.
+	sessionCurrentUser, sessionIsAdmin := currentUser, currentUserIsAdmin
+	currentUser = func(r *http.Request) string {
+		if name := auth.APIKeyName(r); name != "" {
+			return name
+		}
+		return sessionCurrentUser(r)
+	}
+	currentUserIsAdmin = func(r *http.Request) bool {
+		if auth.APIKeyName(r) != "" {
+			return true
+		}
+		return sessionIsAdmin(r)
+	}
+
 	h := &handlers.Handlers{
 		DB:          gdb,
 		Engine:      engine,
@@ -172,6 +191,12 @@ func run(configPath string, disableAuth bool, logger *slog.Logger) error {
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(staticFS)))
 	mux.Handle("/settings/", authMiddleware(adminMiddleware(settingsHandlers.Routes())))
 	mux.Handle("/", authMiddleware(h.Routes()))
+
+	apiMux := http.NewServeMux()
+	h.RegisterAPIRoutes(apiMux)
+	settingsHandlers.RegisterAPIRoutes(apiMux)
+	apiMux.HandleFunc("/", handlers.NotFoundJSON)
+	mux.Handle("/api/v1/", auth.APIKeyMiddleware(gdb, logger)(apiMux))
 
 	srv := &http.Server{
 		Addr:    cfg.Server.ListenAddr,
