@@ -9,14 +9,15 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/Ohgwen/on-netreg/internal/apikeys"
+	"github.com/Ohgwen/on-netreg/internal/db"
 )
 
 type apiKeyContextKey struct{}
 
 // APIKeyMiddleware authenticates /api/v1/... requests by a bearer API key
 // (see internal/apikeys), instead of the OIDC session Middleware uses. A
-// valid key's Name is stashed in the request context for handlers to use
-// as the audit actor, via APIKeyName.
+// valid key is stashed in the request context for handlers to use as the
+// audit actor (APIKeyName) and to enforce its scope (APIKeyScope).
 func APIKeyMiddleware(gdb *gorm.DB, logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -37,7 +38,7 @@ func APIKeyMiddleware(gdb *gorm.DB, logger *slog.Logger) func(http.Handler) http
 				writeUnauthorized(w, "invalid API key")
 				return
 			}
-			ctx := context.WithValue(r.Context(), apiKeyContextKey{}, key.Name)
+			ctx := context.WithValue(r.Context(), apiKeyContextKey{}, key)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -52,6 +53,21 @@ func writeUnauthorized(w http.ResponseWriter, msg string) {
 // APIKeyName returns the Name of the API key that authenticated r, or ""
 // if r wasn't authenticated by one (e.g. an OIDC-session request).
 func APIKeyName(r *http.Request) string {
-	name, _ := r.Context().Value(apiKeyContextKey{}).(string)
-	return name
+	key, ok := r.Context().Value(apiKeyContextKey{}).(db.APIKey)
+	if !ok {
+		return ""
+	}
+	return key.Name
+}
+
+// APIKeyScope returns the Scope of the API key that authenticated r, or ""
+// if r wasn't authenticated by one -- which Permits() never satisfies, so
+// a non-API-key request (this should never reach a scope check at all)
+// fails closed rather than open.
+func APIKeyScope(r *http.Request) db.APIKeyScope {
+	key, ok := r.Context().Value(apiKeyContextKey{}).(db.APIKey)
+	if !ok {
+		return ""
+	}
+	return key.Scope
 }

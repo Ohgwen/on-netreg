@@ -25,10 +25,13 @@ const rawKeyBytes = 32
 const keyPrefixLen = 8
 
 // Generate creates a new API key named name, attributed to createdBy (the
-// current user's display name/email), and returns the raw key alongside
-// the stored record. The raw key is never stored and this is the only
-// chance to see it.
-func Generate(gdb *gorm.DB, name, createdBy string) (rawKey string, rec db.APIKey, err error) {
+// current user's display name/email), with the given scope, and returns
+// the raw key alongside the stored record. The raw key is never stored and
+// this is the only chance to see it.
+func Generate(gdb *gorm.DB, name, createdBy string, scope db.APIKeyScope) (rawKey string, rec db.APIKey, err error) {
+	if !scope.Valid() {
+		return "", db.APIKey{}, fmt.Errorf("invalid scope %q", scope)
+	}
 	buf := make([]byte, rawKeyBytes)
 	if _, err := rand.Read(buf); err != nil {
 		return "", db.APIKey{}, fmt.Errorf("generating key: %w", err)
@@ -39,6 +42,7 @@ func Generate(gdb *gorm.DB, name, createdBy string) (rawKey string, rec db.APIKe
 		Name:      name,
 		KeyPrefix: rawKey[:keyPrefixLen],
 		KeyHash:   hash(rawKey),
+		Scope:     scope,
 		CreatedBy: createdBy,
 		CreatedAt: time.Now(),
 	}

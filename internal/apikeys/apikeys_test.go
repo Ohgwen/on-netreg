@@ -21,7 +21,7 @@ func testDB(t *testing.T) *gorm.DB {
 
 func TestGenerateAndVerify(t *testing.T) {
 	gdb := testDB(t)
-	raw, rec, err := Generate(gdb, "ci", "admin")
+	raw, rec, err := Generate(gdb, "ci", "admin", db.ScopeAdmin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestGenerateAndVerify(t *testing.T) {
 
 func TestVerifyUpdatesLastUsed(t *testing.T) {
 	gdb := testDB(t)
-	raw, rec, err := Generate(gdb, "ci", "admin")
+	raw, rec, err := Generate(gdb, "ci", "admin", db.ScopeAdmin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestVerifyUpdatesLastUsed(t *testing.T) {
 
 func TestRevoke(t *testing.T) {
 	gdb := testDB(t)
-	raw, rec, err := Generate(gdb, "ci", "admin")
+	raw, rec, err := Generate(gdb, "ci", "admin", db.ScopeAdmin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,12 +71,34 @@ func TestRevoke(t *testing.T) {
 	}
 }
 
-func TestList(t *testing.T) {
+func TestGenerateStoresScope(t *testing.T) {
 	gdb := testDB(t)
-	if _, _, err := Generate(gdb, "one", "admin"); err != nil {
+	raw, rec, err := Generate(gdb, "ci", "admin", db.ScopeDeviceWrite)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Generate(gdb, "two", "admin"); err != nil {
+	if rec.Scope != db.ScopeDeviceWrite {
+		t.Fatalf("Scope = %q, want device_write", rec.Scope)
+	}
+	got, ok, err := Verify(gdb, raw)
+	if err != nil || !ok || got.Scope != db.ScopeDeviceWrite {
+		t.Fatalf("Verify scope = %q, ok=%v, err=%v", got.Scope, ok, err)
+	}
+}
+
+func TestGenerateRejectsInvalidScope(t *testing.T) {
+	gdb := testDB(t)
+	if _, _, err := Generate(gdb, "ci", "admin", db.APIKeyScope("bogus")); err == nil {
+		t.Fatal("expected an error for an invalid scope")
+	}
+}
+
+func TestList(t *testing.T) {
+	gdb := testDB(t)
+	if _, _, err := Generate(gdb, "one", "admin", db.ScopeRead); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Generate(gdb, "two", "admin", db.ScopeAdmin); err != nil {
 		t.Fatal(err)
 	}
 	keys, err := List(gdb)

@@ -20,14 +20,16 @@ func TestAPIKeyMiddleware(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, _, err := apikeys.Generate(gdb, "ci", "admin")
+	raw, _, err := apikeys.Generate(gdb, "ci", "admin", db.ScopeDeviceWrite)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var gotName string
+	var gotScope db.APIKeyScope
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotName = APIKeyName(r)
+		gotScope = APIKeyScope(r)
 		w.WriteHeader(http.StatusOK)
 	})
 	mw := APIKeyMiddleware(gdb, testLogger())(next)
@@ -36,8 +38,14 @@ func TestAPIKeyMiddleware(t *testing.T) {
 	r.Header.Set("Authorization", "Bearer "+raw)
 	rec := httptest.NewRecorder()
 	mw.ServeHTTP(rec, r)
-	if rec.Code != http.StatusOK || gotName != "ci" {
-		t.Fatalf("valid key: code=%d name=%q", rec.Code, gotName)
+	if rec.Code != http.StatusOK || gotName != "ci" || gotScope != db.ScopeDeviceWrite {
+		t.Fatalf("valid key: code=%d name=%q scope=%q", rec.Code, gotName, gotScope)
+	}
+
+	// Unauthenticated requests never carry a scope that Permits() anything.
+	plain := httptest.NewRequest("GET", "/", nil)
+	if s := APIKeyScope(plain); s.Permits(db.ScopeRead) {
+		t.Errorf("unauthenticated request's scope %q permits ScopeRead, want false", s)
 	}
 
 	for _, auth := range []string{"", "Bearer wrong", "nonsense"} {

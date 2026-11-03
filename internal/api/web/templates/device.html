@@ -38,6 +38,7 @@
   {{else if .Device.LeaseEstimatedExpiry}}<span class="badge badge-muted" title="estimated from last seen + the network's configured DHCP lease time">DHCP · estimated expiry {{datetimePtr .Device.LeaseEstimatedExpiry}}</span>
   {{else}}<span class="badge badge-muted">DHCP (lease time unknown)</span>{{end}}
 </td></tr>
+{{if .Device.Managed}}<tr><th>Managed</th><td><span class="badge badge-ok" title="DNS is published from its assigned address and never auto-deleted, even while UniFi doesn't report it connected">managed</span></td></tr>{{end}}
 <tr><th>First seen</th><td>{{if .Device.FirstSeen.IsZero}}<span class="badge badge-muted">not connected yet</span>{{else}}{{datetime .Device.FirstSeen}}{{end}}</td></tr>
 <tr><th>Last seen</th><td>{{if .Device.LastSeen.IsZero}}<span class="badge badge-muted">never</span>{{else}}{{datetime .Device.LastSeen}}{{end}}</td></tr>
 {{if .Device.Registered}}<tr><th>Registered</th><td>by {{.Device.RegisteredBy}}</td></tr>{{end}}
@@ -166,6 +167,16 @@
     <input type="text" name="ip" value="{{if .Device.AssignedIP}}{{.Device.AssignedIP}}{{else}}{{.Device.IPAddress}}{{end}}" placeholder="10.200.60.50" autocomplete="off" inputmode="decimal">
   </label>
   <div class="actions"><button type="submit">Save addressing</button></div>
+</form>
+
+<div class="section-head"><h2>Managed</h2></div>
+<form method="post" action="/devices/{{.Device.ID}}/managed" class="card">
+  {{if eq .Device.AddressMode "static"}}
+  <p>{{if .Device.Managed}}DNS is published from its assigned address every sync cycle, even while UniFi doesn't report it connected, and it's never removed for being absent.{{else}}Publish DNS from its assigned address every sync cycle, even while UniFi doesn't report it connected (e.g. a VPN client), and exempt it from absence-based deletion.{{end}}</p>
+  <div class="actions"><button type="submit">{{if .Device.Managed}}Unmark managed{{else}}Mark managed{{end}}</button></div>
+  {{else}}
+  <p class="hint">Set this device to static addressing above before marking it managed.</p>
+  {{end}}
 </form>
 
 <div class="section-head"><h2>History</h2></div>

@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+
+	"github.com/Ohgwen/on-netreg/internal/api/auth"
+	"github.com/Ohgwen/on-netreg/internal/db"
 )
 
 // maxAPIBodyBytes caps a JSON request body, generously -- nothing this API
@@ -40,6 +43,19 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 	return true
+}
+
+// requireScope wraps next so it only runs for a request whose API key's
+// scope permits at least min; otherwise it responds 403 JSON. Every route
+// registered in RegisterAPIRoutes is wrapped with this.
+func requireScope(min db.APIKeyScope, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !auth.APIKeyScope(r).Permits(min) {
+			writeAPIError(w, http.StatusForbidden, "this API key's scope does not permit this operation")
+			return
+		}
+		next(w, r)
+	}
 }
 
 // NotFoundJSON is the /api/v1/... mux's catch-all handler, so an unknown

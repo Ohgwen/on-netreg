@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -38,7 +39,12 @@ func (h *SettingsHandlers) addAPIKey(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/settings/api-keys?flash="+url.QueryEscape("Enter a name for the key."), http.StatusSeeOther)
 		return
 	}
-	raw, _, err := h.createAPIKey(r, name)
+	scope := db.APIKeyScope(r.FormValue("scope"))
+	if !scope.Valid() {
+		http.Redirect(w, r, "/settings/api-keys?flash="+url.QueryEscape("Choose a valid scope."), http.StatusSeeOther)
+		return
+	}
+	raw, _, err := h.createAPIKey(r, name, scope)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -49,12 +55,12 @@ func (h *SettingsHandlers) addAPIKey(w http.ResponseWriter, r *http.Request) {
 }
 
 // createAPIKey generates a new API key and records the audit event.
-func (h *SettingsHandlers) createAPIKey(r *http.Request, name string) (string, db.APIKey, error) {
-	raw, rec, err := apikeys.Generate(h.DB, name, h.CurrentUser(r))
+func (h *SettingsHandlers) createAPIKey(r *http.Request, name string, scope db.APIKeyScope) (string, db.APIKey, error) {
+	raw, rec, err := apikeys.Generate(h.DB, name, h.CurrentUser(r), scope)
 	if err != nil {
 		return "", rec, err
 	}
-	h.logAudit(r, db.SyncEventSettingsChange, "created API key "+name)
+	h.logAudit(r, db.SyncEventSettingsChange, fmt.Sprintf("created API key %q (scope %s)", name, scope))
 	return raw, rec, nil
 }
 

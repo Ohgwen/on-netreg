@@ -202,12 +202,8 @@ func Reconcile(now time.Time, controllerID uint, existing []db.Device, seen []un
 		dev := existingDevice
 		dev.ControllerID = controllerID
 		hasRecord := dev.DNSRecordSynced
-		zoneChanged := dev.Zone != "" && dev.Zone != zone
-		hostnameChanged := dev.Hostname != hostname
-		ipChanged := dev.IPAddress != client.IP && hasValidIP
 
-		switch {
-		case !hasValidIP:
+		if !hasValidIP {
 			// The device no longer has a usable address (disconnected, or
 			// mid-DHCP-renewal): take the record down rather than leave a
 			// stale A record pointing at its last known IP. Nothing to do
@@ -221,48 +217,8 @@ func Reconcile(now time.Time, controllerID uint, existing []db.Device, seen []un
 					PreviousZone:      dev.Zone,
 				})
 			}
-		case !hasRecord:
-			// No confirmed record currently exists (never created, or just
-			// taken down above in an earlier cycle) -- create fresh rather
-			// than "update" a record that isn't there.
-			result.Changes = append(result.Changes, Change{
-				Kind:      ChangeCreate,
-				MAC:       client.MAC,
-				Hostname:  hostname,
-				IPAddress: client.IP,
-				Zone:      zone,
-			})
-		case zoneChanged:
-			// Technitium records live in a specific zone; moving a client
-			// to a newly-mapped zone means deleting the old record and
-			// creating a fresh one, not an in-place update.
-			result.Changes = append(result.Changes,
-				Change{
-					Kind:              ChangeDelete,
-					MAC:               client.MAC,
-					PreviousHostname:  dev.Hostname,
-					PreviousIPAddress: dev.IPAddress,
-					PreviousZone:      dev.Zone,
-				},
-				Change{
-					Kind:      ChangeCreate,
-					MAC:       client.MAC,
-					Hostname:  hostname,
-					IPAddress: client.IP,
-					Zone:      zone,
-				},
-			)
-		case hostnameChanged || ipChanged:
-			result.Changes = append(result.Changes, Change{
-				Kind:              ChangeUpdate,
-				MAC:               client.MAC,
-				Hostname:          hostname,
-				IPAddress:         client.IP,
-				Zone:              zone,
-				PreviousHostname:  dev.Hostname,
-				PreviousIPAddress: dev.IPAddress,
-				PreviousZone:      dev.Zone,
-			})
+		} else {
+			result.Changes = append(result.Changes, recordChanges(dev, hostname, client.IP, zone)...)
 		}
 
 		dev.Hostname = hostname
@@ -293,7 +249,25 @@ func Reconcile(now time.Time, controllerID uint, existing []db.Device, seen []un
 			continue
 		}
 		dev := d
-		if shouldRemove(dev, now, cfg) {
+		switch {
+		case dev.Managed && dev.AddressMode == db.AddressStatic && HasValidIP(dev.AssignedIP):
+			// A managed static device's record is published and kept in
+			// sync every cycle from its assigned address, whether or not
+			// UniFi currently reports it connected (e.g. a VPN client).
+			// Before its first connection it has no zone yet (neither its
+			// own nor a pinned override), so there's nothing to publish to
+			// until one is set -- same "pending" state as any other
+			// not-yet-connected registration.
+			zone := dev.Zone
+			if dev.ZoneOverride != "" {
+				zone = dev.ZoneOverride
+			}
+			if zone != "" {
+				hostname := dev.EffectiveHostname()
+				result.Changes = append(result.Changes, recordChanges(dev, hostname, dev.AssignedIP, zone)...)
+				dev.Hostname, dev.Zone, dev.IPAddress = hostname, zone, dev.AssignedIP
+			}
+		case shouldRemove(dev, now, cfg):
 			result.Changes = append(result.Changes, Change{
 				Kind:              ChangeDelete,
 				MAC:               dev.MAC,
@@ -307,6 +281,42 @@ func Reconcile(now time.Time, controllerID uint, existing []db.Device, seen []un
 	}
 
 	return result
+}
+
+// recordChanges computes the Change(s) needed to bring dev's published DNS
+// record in line with the given desired hostname/ip/zone (a zone move
+// needs a delete-then-create pair; everything else is at most one
+// Create/Update), or none if it already matches. Callers are responsible
+// for deciding dev has a valid address to publish in the first place --
+// this never produces a delete-for-no-address change.
+func recordChanges(dev db.Device, hostname, ip, zone string) []Change {
+	hasRecord := dev.DNSRecordSynced
+	zoneChanged := dev.Zone != "" && dev.Zone != zone
+	hostnameChanged := dev.Hostname != hostname
+	ipChanged := dev.IPAddress != ip
+
+	switch {
+	case !hasRecord:
+		// No confirmed record currently exists (never created, or taken
+		// down in an earlier cycle) -- create fresh rather than "update" a
+		// record that isn't there.
+		return []Change{{Kind: ChangeCreate, MAC: dev.MAC, Hostname: hostname, IPAddress: ip, Zone: zone}}
+	case zoneChanged:
+		// Technitium records live in a specific zone; moving a client to a
+		// newly-mapped zone means deleting the old record and creating a
+		// fresh one, not an in-place update.
+		return []Change{
+			{Kind: ChangeDelete, MAC: dev.MAC, PreviousHostname: dev.Hostname, PreviousIPAddress: dev.IPAddress, PreviousZone: dev.Zone},
+			{Kind: ChangeCreate, MAC: dev.MAC, Hostname: hostname, IPAddress: ip, Zone: zone},
+		}
+	case hostnameChanged || ipChanged:
+		return []Change{{
+			Kind: ChangeUpdate, MAC: dev.MAC, Hostname: hostname, IPAddress: ip, Zone: zone,
+			PreviousHostname: dev.Hostname, PreviousIPAddress: dev.IPAddress, PreviousZone: dev.Zone,
+		}}
+	default:
+		return nil
+	}
 }
 
 // applyAddressMode mirrors UniFi's fixed-IP setting onto a non-static
@@ -345,7 +355,7 @@ func HasValidIP(ip string) bool {
 }
 
 func shouldRemove(dev db.Device, now time.Time, cfg config.DNSConfig) bool {
-	if dev.Excluded || !dev.DNSRecordSynced {
+	if dev.Excluded || dev.Managed || !dev.DNSRecordSynced {
 		return false
 	}
 	if cfg.RemoveAfterAbsenceDays <= 0 {

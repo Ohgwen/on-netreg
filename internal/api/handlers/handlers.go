@@ -187,6 +187,7 @@ func (h *Handlers) Routes() http.Handler {
 	mux.HandleFunc("POST /devices/{id}/addressing", h.setAddressing)
 	mux.HandleFunc("POST /devices/{id}/push-name", h.pushName)
 	mux.HandleFunc("POST /devices/{id}/exclude", h.toggleExclude)
+	mux.HandleFunc("POST /devices/{id}/managed", h.toggleManaged)
 	mux.HandleFunc("POST /devices/{id}/forget", h.forgetDevice)
 	mux.HandleFunc("POST /devices/bulk", h.bulkAction)
 	h.registerRoutes(mux)
@@ -665,6 +666,42 @@ func (h *Handlers) setExcluded(r *http.Request, dev db.Device, excluded bool) er
 	return nil
 }
 
+func (h *Handlers) toggleManaged(w http.ResponseWriter, r *http.Request) {
+	dev, ok := h.deviceByID(w, r)
+	if !ok {
+		return
+	}
+	if err := h.setManaged(r, dev, !dev.Managed); err != nil {
+		var ie inputError
+		if errors.As(err, &ie) {
+			redirectBack(w, r, "/", ie.Error())
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	redirectBack(w, r, "/", "")
+}
+
+// setManaged updates a device's Managed flag and records the audit event.
+// Managed is only meaningful for a Static-addressed device (see
+// db.Device.Managed) -- setting it true on anything else is rejected.
+func (h *Handlers) setManaged(r *http.Request, dev db.Device, managed bool) error {
+	if managed && dev.AddressMode != db.AddressStatic {
+		return inputError("Set this device to static addressing before marking it managed.")
+	}
+	dev.Managed = managed
+	if err := h.DB.Save(&dev).Error; err != nil {
+		return err
+	}
+	detail := "marked managed (DNS published even when UniFi doesn't see it)"
+	if !managed {
+		detail = "unmarked managed"
+	}
+	h.logAudit(r, dev.MAC, db.SyncEventManaged, detail, true)
+	return nil
+}
+
 // bulkAction applies one action (include/exclude/forget) to every device ID
 // posted from the dashboard's bulk-select checkboxes.
 func (h *Handlers) bulkAction(w http.ResponseWriter, r *http.Request) {
@@ -784,16 +821,22 @@ func sameSiteReferer(r *http.Request) string {
 	return ref.RequestURI()
 }
 
-// forgetOne removes a device from the registry entirely and, if it had a
-// synced DNS record, deletes that record immediately rather than waiting on
-// the sync engine's absence-based cleanup.
+// forgetOne removes dev and its aliases from the registry, taking down
+// their live DNS records first on a best-effort basis: the DB rows are
+// always removed regardless (so decommissioning a device never gets stuck
+// on an unreachable DNS server), but a failed live delete is returned as
+// an error -- not just logged -- so a caller that needs to know (e.g. to
+// verify with a follow-up read) can tell forgetting didn't fully succeed.
 func (h *Handlers) forgetOne(r *http.Request, dev db.Device) error {
+	var dnsErrs []error
+
 	if dev.DNSRecordSynced && !dev.Excluded && dev.Zone != "" {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 		dns, err := h.DNS(ctx)
 		if err != nil {
 			h.Logger.Error("failed to build technitium client to forget device", "mac", dev.MAC, "error", err)
+			dnsErrs = append(dnsErrs, fmt.Errorf("connecting to DNS server: %w", err))
 		} else {
 			domain := dev.EffectiveHostname() + "." + dev.Zone
 			if err := dns.DeleteRecord(ctx, technitium.DeleteRecordRequest{
@@ -803,6 +846,7 @@ func (h *Handlers) forgetOne(r *http.Request, dev db.Device) error {
 				IPAddress: dev.IPAddress,
 			}); err != nil {
 				h.Logger.Error("failed to delete DNS record for forgotten device", "mac", dev.MAC, "domain", domain, "error", err)
+				dnsErrs = append(dnsErrs, fmt.Errorf("deleting A record %s: %w", domain, err))
 			}
 		}
 	}
@@ -816,6 +860,7 @@ func (h *Handlers) forgetOne(r *http.Request, dev db.Device) error {
 		if a.Synced {
 			if err := h.deleteAliasRecord(r.Context(), a); err != nil {
 				h.Logger.Error("failed to delete CNAME for forgotten device", "mac", dev.MAC, "name", a.SyncedName, "error", err)
+				dnsErrs = append(dnsErrs, fmt.Errorf("deleting CNAME %s: %w", a.SyncedName, err))
 			}
 		}
 	}
@@ -826,6 +871,6 @@ func (h *Handlers) forgetOne(r *http.Request, dev db.Device) error {
 	if err := h.DB.Delete(&dev).Error; err != nil {
 		return err
 	}
-	h.logAudit(r, dev.MAC, db.SyncEventForget, "forgot device "+dev.EffectiveHostname(), true)
-	return nil
+	h.logAudit(r, dev.MAC, db.SyncEventForget, "forgot device "+dev.EffectiveHostname(), len(dnsErrs) == 0)
+	return errors.Join(dnsErrs...)
 }
