@@ -226,19 +226,27 @@ func (h *Handlers) deleteAlias(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := h.removeAlias(r, dev, alias); err != nil {
+		http.Redirect(w, r, deviceURL(dev)+"?flash="+url.QueryEscape("Could not remove the DNS record: "+err.Error()), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, deviceURL(dev)+"?flash="+url.QueryEscape("Removed alias "+alias.Label+"."), http.StatusSeeOther)
+}
+
+// removeAlias deletes alias's live CNAME (if any) and its DB row, and
+// records the audit event.
+func (h *Handlers) removeAlias(r *http.Request, dev db.Device, alias db.DeviceAlias) error {
 	if alias.Synced {
 		if err := h.deleteAliasRecord(r.Context(), alias); err != nil {
 			h.Logger.Error("failed to delete CNAME", "name", alias.SyncedName, "error", err)
-			http.Redirect(w, r, deviceURL(dev)+"?flash="+url.QueryEscape("Could not remove the DNS record: "+err.Error()), http.StatusSeeOther)
-			return
+			return err
 		}
 	}
 	if err := h.DB.Delete(&alias).Error; err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return err
 	}
 	h.logAudit(r, dev.MAC, db.SyncEventAlias, "removed CNAME alias "+alias.Label, true)
-	http.Redirect(w, r, deviceURL(dev)+"?flash="+url.QueryEscape("Removed alias "+alias.Label+"."), http.StatusSeeOther)
+	return nil
 }
 
 // deleteAliasRecord removes an alias's CNAME from DNS immediately.

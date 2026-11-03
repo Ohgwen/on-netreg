@@ -206,6 +206,24 @@ const (
 	SyncEventNetwork        SyncEventAction = "network"
 )
 
+// APIKey authenticates a caller of /api/v1/... as a bearer token. Only the
+// SHA-256 hash of the raw key is stored; the raw key is shown once, at
+// creation, and can't be recovered afterwards.
+type APIKey struct {
+	ID uint `gorm:"primaryKey"`
+
+	Name string `gorm:"size:255;not null"`
+	// KeyPrefix is the first 8 characters of the raw key, kept so the
+	// dashboard can show which key is which without storing the whole thing.
+	KeyPrefix string `gorm:"size:8;not null"`
+	// KeyHash is hex(sha256(raw key)), looked up on every API request.
+	KeyHash string `gorm:"size:64;not null;uniqueIndex"`
+
+	CreatedBy  string `gorm:"size:255"`
+	CreatedAt  time.Time
+	LastUsedAt *time.Time
+}
+
 // SystemActor identifies sync-engine-driven events, as opposed to a
 // specific logged-in user's display name/email.
 const SystemActor = "system"

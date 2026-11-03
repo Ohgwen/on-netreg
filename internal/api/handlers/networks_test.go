@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -36,9 +35,7 @@ func TestBuildRecordRequest(t *testing.T) {
 		{form("type", "MX", "name", "x", "value", "x"), "", "Choose one of"},
 	}
 	for _, c := range cases {
-		r := httptest.NewRequest("POST", "/", strings.NewReader(c.form.Encode()))
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req, err := buildRecordRequest(n, "iot.example.com", r)
+		req, err := buildRecordRequest(n, "iot.example.com", *c.form)
 		if c.wantErr != "" {
 			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
 				t.Errorf("%v: err = %v, want %q", c.form, err, c.wantErr)

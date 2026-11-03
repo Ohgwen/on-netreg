@@ -1,0 +1,48 @@
+{{define "content"}}
+<h1>Settings</h1>
+<nav class="subnav">
+  <a href="/settings/">General</a>
+  <a href="/settings/networks">Networks</a>
+  <a href="/settings/controllers">UniFi Controllers</a>
+  <a href="/settings/technitium">Technitium</a>
+  <a href="/settings/zones">Zones</a>
+  <a href="/settings/identities">Identities</a>
+  <a href="/settings/api-keys" class="active">API Keys</a>
+</nav>
+{{if .Flash}}<p class="flash" role="status">{{.Flash}}</p>{{end}}
+<p class="hint">Keys authenticate scripts and other callers of /api/v1/... with the full access of this dashboard. A key's value is shown once, at creation, and can't be recovered afterwards.</p>
+
+<div class="table-wrap">
+<table class="devices">
+<thead>
+<tr><th>Name</th><th>Key</th><th>Created by</th><th>Created</th><th>Last used</th><th></th></tr>
+</thead>
+<tbody>
+{{range .APIKeys}}
+<tr>
+  <td>{{.Name}}</td>
+  <td class="mono">{{.KeyPrefix}}&hellip;</td>
+  <td>{{.CreatedBy}}</td>
+  <td>{{datetime .CreatedAt}}</td>
+  <td>{{datetimePtr .LastUsedAt}}</td>
+  <td>
+    <form method="post" action="/settings/api-keys/{{.ID}}/delete" class="inline" onsubmit="return confirm('Revoke this key? Anything using it will stop working immediately.');"><button type="submit" class="danger">Revoke</button></form>
+  </td>
+</tr>
+{{else}}
+<tr><td colspan="6" class="empty">No API keys yet.</td></tr>
+{{end}}
+</tbody>
+</table>
+</div>
+
+<div class="section-head"><h2>Create a key</h2></div>
+<form method="post" action="/settings/api-keys" class="card form-grid">
+  <label>Name
+    <input type="text" name="name" placeholder="e.g. backup script" required autocomplete="off">
+  </label>
+  <div class="actions">
+    <button type="submit">Create key</button>
+  </div>
+</form>
+{{end}}

@@ -85,7 +85,7 @@ var funcMap = template.FuncMap{
 var pages = []string{
 	"dashboard", "events", "device", "register",
 	"settings_general", "settings_controllers", "settings_technitium", "settings_zones", "settings_identities",
-	"settings_networks", "settings_network",
+	"settings_networks", "settings_network", "settings_api_keys",
 }
 
 // Templates parses each page template together with the shared layout,

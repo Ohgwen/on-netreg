@@ -53,6 +53,8 @@ type apiClient struct {
 	Name       string `json:"name"`
 	Hostname   string `json:"hostname"`
 	IP         string `json:"ip"`
+	// LastIP is the last address the controller learned for the client.
+	LastIP     string `json:"last_ip"`
 	FixedIP    string `json:"fixed_ip"`
 	UseFixedIP bool   `json:"use_fixedip"`
 	IsWired    bool   `json:"is_wired"`

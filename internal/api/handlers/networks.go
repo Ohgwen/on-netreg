@@ -180,11 +180,11 @@ type networkForm struct {
 	VLAN, LeaseSeconds int
 }
 
-func (h *SettingsHandlers) parseNetworkForm(r *http.Request, selfID uint) (networkForm, error) {
+func (h *SettingsHandlers) parseNetworkForm(form url.Values, selfID uint) (networkForm, error) {
 	f := networkForm{
-		Name:   strings.TrimSpace(r.FormValue("name")),
-		Subnet: strings.TrimSpace(r.FormValue("subnet")),
-		Zone:   strings.TrimSuffix(strings.ToLower(strings.TrimSpace(r.FormValue("zone"))), "."),
+		Name:   strings.TrimSpace(form.Get("name")),
+		Subnet: strings.TrimSpace(form.Get("subnet")),
+		Zone:   strings.TrimSuffix(strings.ToLower(strings.TrimSpace(form.Get("zone"))), "."),
 	}
 	if f.Name == "" {
 		return f, inputError("Enter a name for the network.")
@@ -196,12 +196,12 @@ func (h *SettingsHandlers) parseNetworkForm(r *http.Request, selfID uint) (netwo
 	if f.Zone != "" && !zoneNameRe.MatchString(f.Zone) {
 		return f, inputError("Not a valid zone name.")
 	}
-	if v := strings.TrimSpace(r.FormValue("vlan")); v != "" {
+	if v := strings.TrimSpace(form.Get("vlan")); v != "" {
 		if f.VLAN, err = strconv.Atoi(v); err != nil || f.VLAN < 0 || f.VLAN > 4094 {
 			return f, inputError("VLAN must be a number from 0 to 4094.")
 		}
 	}
-	if v := strings.TrimSpace(r.FormValue("lease_hours")); v != "" {
+	if v := strings.TrimSpace(form.Get("lease_hours")); v != "" {
 		hours, err := strconv.ParseFloat(v, 64)
 		if err != nil || hours < 0 {
 			return f, inputError("DHCP lease time must be a number of hours.")
@@ -228,11 +228,22 @@ func (h *SettingsHandlers) addNetwork(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	f, err := h.parseNetworkForm(r, 0)
+	f, err := h.parseNetworkForm(r.PostForm, 0)
 	if err != nil {
 		h.formFailed(w, r, "/settings/networks", err)
 		return
 	}
+	n, err := h.createNetwork(r, f)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, networkURL(n)+"?flash="+url.QueryEscape("Network added. Devices in "+n.IPSubnet+" move onto it within a few seconds."), http.StatusSeeOther)
+}
+
+// createNetwork saves a new manual network from f and records the audit
+// event.
+func (h *SettingsHandlers) createNetwork(r *http.Request, f networkForm) (db.UnifiNetwork, error) {
 	n := db.UnifiNetwork{
 		UnifiNetworkID:       manualNetworkID(),
 		Manual:               true,
@@ -243,12 +254,11 @@ func (h *SettingsHandlers) addNetwork(w http.ResponseWriter, r *http.Request) {
 		Zone:                 f.Zone,
 	}
 	if err := h.DB.Create(&n).Error; err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return n, err
 	}
 	h.logAudit(r, db.SyncEventNetwork, fmt.Sprintf("added network %q (%s)", n.Name, n.IPSubnet))
 	h.kick()
-	http.Redirect(w, r, networkURL(n)+"?flash="+url.QueryEscape("Network added. Devices in "+n.IPSubnet+" move onto it within a few seconds."), http.StatusSeeOther)
+	return n, nil
 }
 
 // manualNetworkID makes the placeholder UniFi id a manual network needs to
@@ -292,20 +302,30 @@ func (h *SettingsHandlers) editNetwork(w http.ResponseWriter, r *http.Request) {
 		}
 		n.Zone = zone
 	} else {
-		f, err := h.parseNetworkForm(r, n.ID)
+		f, err := h.parseNetworkForm(r.PostForm, n.ID)
 		if err != nil {
 			h.formFailed(w, r, networkURL(n), err)
 			return
 		}
 		n.Name, n.IPSubnet, n.VLAN, n.DHCPLeaseTimeSeconds, n.Zone = f.Name, f.Subnet, f.VLAN, f.LeaseSeconds, f.Zone
 	}
-	if err := h.DB.Save(&n).Error; err != nil {
+	n, err := h.saveNetwork(r, n)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	http.Redirect(w, r, networkURL(n)+"?flash="+url.QueryEscape("Network saved. DNS follows within a few seconds."), http.StatusSeeOther)
+}
+
+// saveNetwork persists n (already updated by the caller) and records the
+// audit event.
+func (h *SettingsHandlers) saveNetwork(r *http.Request, n db.UnifiNetwork) (db.UnifiNetwork, error) {
+	if err := h.DB.Save(&n).Error; err != nil {
+		return n, err
+	}
 	h.logAudit(r, db.SyncEventNetwork, fmt.Sprintf("updated network %q (%s, zone %s)", n.Name, n.IPSubnet, zoneLabel(n.Zone)))
 	h.kick()
-	http.Redirect(w, r, networkURL(n)+"?flash="+url.QueryEscape("Network saved. DNS follows within a few seconds."), http.StatusSeeOther)
+	return n, nil
 }
 
 // deleteNetwork removes a manual network. Its devices are re-placed by
@@ -321,6 +341,16 @@ func (h *SettingsHandlers) deleteNetwork(w http.ResponseWriter, r *http.Request)
 		h.formFailed(w, r, networkURL(n), inputError("Networks imported from UniFi can't be deleted here; remove them on the controller."))
 		return
 	}
+	if err := h.removeNetwork(r, n); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/settings/networks?flash="+url.QueryEscape(fmt.Sprintf("Deleted %q.", n.Name)), http.StatusSeeOther)
+}
+
+// removeNetwork deletes a manual network, clearing its devices' NetworkID,
+// and records the audit event.
+func (h *SettingsHandlers) removeNetwork(r *http.Request, n db.UnifiNetwork) error {
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&db.Device{}).Where("network_id = ?", n.ID).Update("network_id", nil).Error; err != nil {
 			return err
@@ -328,12 +358,11 @@ func (h *SettingsHandlers) deleteNetwork(w http.ResponseWriter, r *http.Request)
 		return tx.Delete(&n).Error
 	})
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return err
 	}
 	h.logAudit(r, db.SyncEventNetwork, fmt.Sprintf("deleted network %q (%s)", n.Name, n.IPSubnet))
 	h.kick()
-	http.Redirect(w, r, "/settings/networks?flash="+url.QueryEscape(fmt.Sprintf("Deleted %q.", n.Name)), http.StatusSeeOther)
+	return nil
 }
 
 func (h *SettingsHandlers) networkDetail(w http.ResponseWriter, r *http.Request) {
@@ -560,12 +589,22 @@ func (h *SettingsHandlers) addNetworkRecord(w http.ResponseWriter, r *http.Reque
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	req, err := buildRecordRequest(n, views[0].EffectiveZone, r)
+	req, err := buildRecordRequest(n, views[0].EffectiveZone, r.PostForm)
 	if err != nil {
 		h.formFailed(w, r, networkURL(n), err)
 		return
 	}
 
+	if err := h.publishNetworkRecord(r, req); err != nil {
+		h.formFailed(w, r, networkURL(n), inputError("DNS server refused the record: "+err.Error()))
+		return
+	}
+	http.Redirect(w, r, networkURL(n)+"?flash="+url.QueryEscape(fmt.Sprintf("Added %s record %s.", req.Type, req.Domain)), http.StatusSeeOther)
+}
+
+// publishNetworkRecord writes req to Technitium and records the audit
+// event either way.
+func (h *SettingsHandlers) publishNetworkRecord(r *http.Request, req technitium.AddRecordRequest) error {
 	client, err := h.technitiumClient()
 	if err == nil {
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -576,11 +615,10 @@ func (h *SettingsHandlers) addNetworkRecord(w http.ResponseWriter, r *http.Reque
 	detail := fmt.Sprintf("added %s %s -> %s", req.Type, req.Domain, value)
 	if err != nil {
 		writeAuditEvent(h.DB, h.Logger, "", h.CurrentUser(r), db.SyncEventDNSRecord, detail+": "+err.Error(), false)
-		h.formFailed(w, r, networkURL(n), inputError("DNS server refused the record: "+err.Error()))
-		return
+		return err
 	}
 	h.logAudit(r, db.SyncEventDNSRecord, detail)
-	http.Redirect(w, r, networkURL(n)+"?flash="+url.QueryEscape(fmt.Sprintf("Added %s record %s.", req.Type, req.Domain)), http.StatusSeeOther)
+	return nil
 }
 
 // buildRecordRequest validates the add-record form for network n, whose
@@ -588,12 +626,12 @@ func (h *SettingsHandlers) addNetworkRecord(w http.ResponseWriter, r *http.Reque
 // zone apex) unless already inside it; a PTR's name is the IP address it
 // reverses, which must be in the network's subnet, as must an A record's
 // address.
-func buildRecordRequest(n db.UnifiNetwork, zone string, r *http.Request) (technitium.AddRecordRequest, error) {
-	rtype := strings.ToUpper(strings.TrimSpace(r.FormValue("type")))
-	name := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(r.FormValue("name"))), ".")
-	value := strings.TrimSpace(r.FormValue("value"))
+func buildRecordRequest(n db.UnifiNetwork, zone string, form url.Values) (technitium.AddRecordRequest, error) {
+	rtype := strings.ToUpper(strings.TrimSpace(form.Get("type")))
+	name := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(form.Get("name"))), ".")
+	value := strings.TrimSpace(form.Get("value"))
 	req := technitium.AddRecordRequest{Type: rtype, Zone: zone}
-	if ttl := strings.TrimSpace(r.FormValue("ttl")); ttl != "" {
+	if ttl := strings.TrimSpace(form.Get("ttl")); ttl != "" {
 		t, err := strconv.Atoi(ttl)
 		if err != nil || t < 0 {
 			return req, inputError("TTL must be a whole number of seconds.")
@@ -647,7 +685,7 @@ func buildRecordRequest(n db.UnifiNetwork, zone string, r *http.Request) (techni
 			return req, inputError(fmt.Sprintf("%s is outside %s.", ip, n.IPSubnet))
 		}
 		req.IPAddress = ip.String()
-		if r.FormValue("ptr") == "on" {
+		if form.Get("ptr") == "on" {
 			req.PTR, req.CreatePTRZone = true, true
 		}
 	case "AAAA":
@@ -656,7 +694,7 @@ func buildRecordRequest(n db.UnifiNetwork, zone string, r *http.Request) (techni
 			return req, inputError(fmt.Sprintf("%q is not an IPv6 address.", value))
 		}
 		req.IPAddress = ip.String()
-		if r.FormValue("ptr") == "on" {
+		if form.Get("ptr") == "on" {
 			req.PTR, req.CreatePTRZone = true, true
 		}
 	case "CNAME":
@@ -688,18 +726,31 @@ func (h *SettingsHandlers) deleteNetworkRecord(w http.ResponseWriter, r *http.Re
 		back += "?all=1"
 	}
 
+	if err := h.removeNetworkRecord(r, rtype, name, value, zone); err != nil {
+		h.formFailed(w, r, networkURL(n), err)
+		return
+	}
+	sep := "?"
+	if strings.Contains(back, "?") {
+		sep = "&"
+	}
+	http.Redirect(w, r, back+sep+"flash="+url.QueryEscape(fmt.Sprintf("Deleted %s record %s.", rtype, name)), http.StatusSeeOther)
+}
+
+// removeNetworkRecord deletes a raw DNS record, refusing one netreg itself
+// publishes (that would just be recreated on the next sync), and records
+// the audit event either way. Returned errors are inputErrors, safe to
+// show back on the form.
+func (h *SettingsHandlers) removeNetworkRecord(r *http.Request, rtype, name, value, zone string) error {
 	owners, err := h.loadRecordOwners()
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return err
 	}
 	if by := owners.managed[recordKey(rtype, name, value)]; by != "" {
-		h.formFailed(w, r, networkURL(n), inputError(fmt.Sprintf("That record is published by %s; change or exclude it there instead, or the next sync would put it back.", by)))
-		return
+		return inputError(fmt.Sprintf("That record is published by %s; change or exclude it there instead, or the next sync would put it back.", by))
 	}
 	if !(technitium.DNSRecord{Type: rtype}).Deletable() {
-		h.formFailed(w, r, networkURL(n), inputError(rtype+" records can't be deleted from here."))
-		return
+		return inputError(rtype + " records can't be deleted from here.")
 	}
 
 	client, err := h.technitiumClient()
@@ -711,13 +762,8 @@ func (h *SettingsHandlers) deleteNetworkRecord(w http.ResponseWriter, r *http.Re
 	detail := fmt.Sprintf("deleted %s %s -> %s", rtype, name, value)
 	if err != nil {
 		writeAuditEvent(h.DB, h.Logger, "", h.CurrentUser(r), db.SyncEventDNSRecord, detail+": "+err.Error(), false)
-		h.formFailed(w, r, networkURL(n), inputError("DNS server refused the delete: "+err.Error()))
-		return
+		return inputError("DNS server refused the delete: " + err.Error())
 	}
 	h.logAudit(r, db.SyncEventDNSRecord, detail)
-	sep := "?"
-	if strings.Contains(back, "?") {
-		sep = "&"
-	}
-	http.Redirect(w, r, back+sep+"flash="+url.QueryEscape(fmt.Sprintf("Deleted %s record %s.", rtype, name)), http.StatusSeeOther)
+	return nil
 }

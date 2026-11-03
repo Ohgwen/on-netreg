@@ -167,6 +167,9 @@ type pageData struct {
 	// settings_identities.html
 	IdentityViews []identityView
 	UnclaimedMACs []string
+
+	// settings_api_keys.html
+	APIKeys []db.APIKey
 }
 
 // Routes returns the authenticated dashboard's routes. Callers are
@@ -234,47 +237,67 @@ func writeAuditEvent(gdb *gorm.DB, logger *slog.Logger, mac, actor string, actio
 // echoed back into them.
 const dateFilterLayout = "2006-01-02"
 
-func (h *Handlers) dashboard(w http.ResponseWriter, r *http.Request) {
-	search := strings.TrimSpace(r.URL.Query().Get("q"))
-	networkFilter := r.URL.Query().Get("network")
-	zoneFilter := r.URL.Query().Get("zone")
-	consoleFilter := r.URL.Query().Get("console")
-	createdFrom := r.URL.Query().Get("created_from")
-	createdTo := r.URL.Query().Get("created_to")
-	seenFrom := r.URL.Query().Get("seen_from")
-	seenTo := r.URL.Query().Get("seen_to")
+// deviceFilters are the dashboard's device-list query filters, shared by
+// the HTML dashboard and the JSON API's device list.
+type deviceFilters struct {
+	Search, Network, Zone, Console           string
+	CreatedFrom, CreatedTo, SeenFrom, SeenTo string
+}
 
+func deviceFiltersFromQuery(q url.Values) deviceFilters {
+	return deviceFilters{
+		Search:      strings.TrimSpace(q.Get("q")),
+		Network:     q.Get("network"),
+		Zone:        q.Get("zone"),
+		Console:     q.Get("console"),
+		CreatedFrom: q.Get("created_from"),
+		CreatedTo:   q.Get("created_to"),
+		SeenFrom:    q.Get("seen_from"),
+		SeenTo:      q.Get("seen_to"),
+	}
+}
+
+func (h *Handlers) filteredDevices(f deviceFilters) ([]db.Device, error) {
 	query := h.DB.Order("hostname")
-	if search != "" {
-		like := "%" + search + "%"
+	if f.Search != "" {
+		like := "%" + f.Search + "%"
 		query = query.Where("hostname LIKE ? OR mac LIKE ? OR ip_address LIKE ? OR uni_fi_name LIKE ? OR owner_username LIKE ? OR owner_name LIKE ? OR description LIKE ? OR os LIKE ?", like, like, like, like, like, like, like, like)
 	}
-	if networkFilter == "none" {
+	if f.Network == "none" {
 		query = query.Where("network_id IS NULL")
-	} else if id, err := strconv.ParseUint(networkFilter, 10, 64); err == nil {
+	} else if id, err := strconv.ParseUint(f.Network, 10, 64); err == nil {
 		query = query.Where("network_id = ?", uint(id))
 	}
-	if zoneFilter != "" {
-		query = query.Where("zone = ?", zoneFilter)
+	if f.Zone != "" {
+		query = query.Where("zone = ?", f.Zone)
 	}
-	if id, err := strconv.ParseUint(consoleFilter, 10, 64); err == nil {
+	if id, err := strconv.ParseUint(f.Console, 10, 64); err == nil {
 		query = query.Where("controller_id = ?", uint(id))
 	}
-	if t, ok := parseFilterDate(createdFrom); ok {
+	if t, ok := parseFilterDate(f.CreatedFrom); ok {
 		query = query.Where("created_at >= ?", t)
 	}
-	if t, ok := parseFilterDate(createdTo); ok {
+	if t, ok := parseFilterDate(f.CreatedTo); ok {
 		query = query.Where("created_at < ?", t.AddDate(0, 0, 1))
 	}
-	if t, ok := parseFilterDate(seenFrom); ok {
+	if t, ok := parseFilterDate(f.SeenFrom); ok {
 		query = query.Where("last_seen >= ?", t)
 	}
-	if t, ok := parseFilterDate(seenTo); ok {
+	if t, ok := parseFilterDate(f.SeenTo); ok {
 		query = query.Where("last_seen < ?", t.AddDate(0, 0, 1))
 	}
-
 	var devices []db.Device
-	if err := query.Find(&devices).Error; err != nil {
+	err := query.Find(&devices).Error
+	return devices, err
+}
+
+func (h *Handlers) dashboard(w http.ResponseWriter, r *http.Request) {
+	f := deviceFiltersFromQuery(r.URL.Query())
+	search, networkFilter, zoneFilter, consoleFilter := f.Search, f.Network, f.Zone, f.Console
+	createdFrom, createdTo, seenFrom, seenTo := f.CreatedFrom, f.CreatedTo, f.SeenFrom, f.SeenTo
+
+	devices, err := h.filteredDevices(f)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
