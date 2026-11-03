@@ -14,26 +14,27 @@ import (
 // the same "take a mux, register onto it" shape as registerRoutes/
 // aliasRoutes.
 func (h *Handlers) RegisterAPIRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/devices", h.apiListDevices)
-	mux.HandleFunc("GET /api/v1/devices/{id}", h.apiDeviceDetail)
-	mux.HandleFunc("POST /api/v1/devices/{id}/override", h.apiSetOverride)
-	mux.HandleFunc("POST /api/v1/devices/{id}/addressing", h.apiSetAddressing)
-	mux.HandleFunc("POST /api/v1/devices/{id}/push-name", h.apiPushName)
-	mux.HandleFunc("POST /api/v1/devices/{id}/exclude", h.apiToggleExclude)
-	mux.HandleFunc("POST /api/v1/devices/{id}/forget", h.apiForgetDevice)
-	mux.HandleFunc("POST /api/v1/devices/{id}/repair", h.apiRepairDeviceRecord)
-	mux.HandleFunc("POST /api/v1/devices/{id}/owner", h.apiSetOwner)
-	mux.HandleFunc("POST /api/v1/devices/bulk", h.apiBulkAction)
-	mux.HandleFunc("POST /api/v1/devices/{id}/aliases", h.apiAddAlias)
-	mux.HandleFunc("POST /api/v1/devices/{id}/aliases/{aliasID}/delete", h.apiDeleteAlias)
+	mux.HandleFunc("GET /api/v1/devices", requireScope(db.ScopeRead, h.apiListDevices))
+	mux.HandleFunc("GET /api/v1/devices/{id}", requireScope(db.ScopeRead, h.apiDeviceDetail))
+	mux.HandleFunc("POST /api/v1/devices/{id}/override", requireScope(db.ScopeDeviceWrite, h.apiSetOverride))
+	mux.HandleFunc("POST /api/v1/devices/{id}/addressing", requireScope(db.ScopeDeviceWrite, h.apiSetAddressing))
+	mux.HandleFunc("POST /api/v1/devices/{id}/push-name", requireScope(db.ScopeDeviceWrite, h.apiPushName))
+	mux.HandleFunc("POST /api/v1/devices/{id}/exclude", requireScope(db.ScopeDeviceWrite, h.apiToggleExclude))
+	mux.HandleFunc("POST /api/v1/devices/{id}/managed", requireScope(db.ScopeDeviceWrite, h.apiToggleManaged))
+	mux.HandleFunc("POST /api/v1/devices/{id}/forget", requireScope(db.ScopeDeviceWrite, h.apiForgetDevice))
+	mux.HandleFunc("POST /api/v1/devices/{id}/repair", requireScope(db.ScopeDeviceWrite, h.apiRepairDeviceRecord))
+	mux.HandleFunc("POST /api/v1/devices/{id}/owner", requireScope(db.ScopeDeviceWrite, h.apiSetOwner))
+	mux.HandleFunc("POST /api/v1/devices/bulk", requireScope(db.ScopeDeviceWrite, h.apiBulkAction))
+	mux.HandleFunc("POST /api/v1/devices/{id}/aliases", requireScope(db.ScopeDeviceWrite, h.apiAddAlias))
+	mux.HandleFunc("POST /api/v1/devices/{id}/aliases/{aliasID}/delete", requireScope(db.ScopeDeviceWrite, h.apiDeleteAlias))
 
-	mux.HandleFunc("POST /api/v1/register", h.apiRegister)
-	mux.HandleFunc("GET /api/v1/users/search", h.apiUserSearch)
+	mux.HandleFunc("POST /api/v1/register", requireScope(db.ScopeDeviceWrite, h.apiRegister))
+	mux.HandleFunc("GET /api/v1/users/search", requireScope(db.ScopeRead, h.apiUserSearch))
 
-	mux.HandleFunc("POST /api/v1/sync", h.apiTriggerSync)
-	mux.HandleFunc("POST /api/v1/sync/ptr", h.apiRepairPTRs)
-	mux.HandleFunc("POST /api/v1/sync/records", h.apiRepairRecords)
-	mux.HandleFunc("GET /api/v1/events", h.apiEvents)
+	mux.HandleFunc("POST /api/v1/sync", requireScope(db.ScopeDeviceWrite, h.apiTriggerSync))
+	mux.HandleFunc("POST /api/v1/sync/ptr", requireScope(db.ScopeDeviceWrite, h.apiRepairPTRs))
+	mux.HandleFunc("POST /api/v1/sync/records", requireScope(db.ScopeDeviceWrite, h.apiRepairRecords))
+	mux.HandleFunc("GET /api/v1/events", requireScope(db.ScopeRead, h.apiEvents))
 }
 
 // apiDeviceByID is deviceByID's JSON-error equivalent.
@@ -181,6 +182,29 @@ func (h *Handlers) apiToggleExclude(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dev.Excluded = excluded
+	writeJSON(w, http.StatusOK, dev)
+}
+
+func (h *Handlers) apiToggleManaged(w http.ResponseWriter, r *http.Request) {
+	dev, ok := h.apiDeviceByID(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Managed *bool `json:"managed"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	managed := !dev.Managed
+	if in.Managed != nil {
+		managed = *in.Managed
+	}
+	if err := h.setManaged(r, dev, managed); err != nil {
+		writeAPIErr(w, err)
+		return
+	}
+	dev.Managed = managed
 	writeJSON(w, http.StatusOK, dev)
 }
 

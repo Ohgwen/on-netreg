@@ -14,22 +14,22 @@ import (
 // RegisterAPIRoutes adds the JSON API's settings routes (general, UniFi
 // controllers, Technitium, zones, networks, identities, API keys) to mux.
 func (h *SettingsHandlers) RegisterAPIRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/settings", h.apiGeneral)
-	mux.HandleFunc("POST /api/v1/settings", h.apiSaveGeneral)
+	mux.HandleFunc("GET /api/v1/settings", requireScope(db.ScopeRead, h.apiGeneral))
+	mux.HandleFunc("POST /api/v1/settings", requireScope(db.ScopeAdmin, h.apiSaveGeneral))
 
-	mux.HandleFunc("GET /api/v1/controllers", h.apiListControllers)
-	mux.HandleFunc("POST /api/v1/controllers", h.apiAddController)
-	mux.HandleFunc("POST /api/v1/controllers/{id}", h.apiEditController)
-	mux.HandleFunc("POST /api/v1/controllers/{id}/delete", h.apiDeleteController)
-	mux.HandleFunc("POST /api/v1/controllers/{id}/test", h.apiTestController)
-	mux.HandleFunc("POST /api/v1/controllers/{id}/refresh-networks", h.apiRefreshNetworks)
+	mux.HandleFunc("GET /api/v1/controllers", requireScope(db.ScopeRead, h.apiListControllers))
+	mux.HandleFunc("POST /api/v1/controllers", requireScope(db.ScopeAdmin, h.apiAddController))
+	mux.HandleFunc("POST /api/v1/controllers/{id}", requireScope(db.ScopeAdmin, h.apiEditController))
+	mux.HandleFunc("POST /api/v1/controllers/{id}/delete", requireScope(db.ScopeAdmin, h.apiDeleteController))
+	mux.HandleFunc("POST /api/v1/controllers/{id}/test", requireScope(db.ScopeAdmin, h.apiTestController))
+	mux.HandleFunc("POST /api/v1/controllers/{id}/refresh-networks", requireScope(db.ScopeAdmin, h.apiRefreshNetworks))
 
-	mux.HandleFunc("GET /api/v1/technitium", h.apiTechnitium)
-	mux.HandleFunc("POST /api/v1/technitium", h.apiSaveTechnitium)
-	mux.HandleFunc("POST /api/v1/technitium/test", h.apiTestTechnitium)
+	mux.HandleFunc("GET /api/v1/technitium", requireScope(db.ScopeRead, h.apiTechnitium))
+	mux.HandleFunc("POST /api/v1/technitium", requireScope(db.ScopeAdmin, h.apiSaveTechnitium))
+	mux.HandleFunc("POST /api/v1/technitium/test", requireScope(db.ScopeAdmin, h.apiTestTechnitium))
 
-	mux.HandleFunc("GET /api/v1/zones", h.apiListZones)
-	mux.HandleFunc("POST /api/v1/zones", h.apiCreateZone)
+	mux.HandleFunc("GET /api/v1/zones", requireScope(db.ScopeRead, h.apiListZones))
+	mux.HandleFunc("POST /api/v1/zones", requireScope(db.ScopeAdmin, h.apiCreateZone))
 
 	h.apiNetworkRoutes(mux)
 	h.apiIdentityRoutes(mux)

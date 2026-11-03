@@ -295,6 +295,98 @@ func TestReconcileDoesNotRemoveBeforeAbsenceThreshold(t *testing.T) {
 	}
 }
 
+func TestReconcileManagedDeviceNeverRemovedForAbsence(t *testing.T) {
+	now := time.Now()
+	cfg := config.DNSConfig{FallbackPattern: "{vendor}-{macsuffix}", RemoveAfterAbsenceDays: 7}
+	existing := []db.Device{{
+		MAC:             "10:bb:cc:dd:ee:01",
+		Hostname:        "vpn-host",
+		Zone:            testZone,
+		IPAddress:       "192.168.1.50",
+		AddressMode:     db.AddressStatic,
+		AssignedIP:      "192.168.1.50",
+		DNSRecordSynced: true,
+		Managed:         true,
+		LastSeen:        now.Add(-30 * 24 * time.Hour),
+	}}
+
+	result := Reconcile(now, 1, existing, nil, cfg, fixedZone(testZone), nil)
+
+	for _, c := range result.Changes {
+		if c.Kind == ChangeDelete {
+			t.Fatalf("managed device should never be absence-deleted, got %+v", result.Changes)
+		}
+	}
+}
+
+// TestReconcileManagedStaticDevicePublishedWhileUnseen covers a managed,
+// statically-addressed device netreg never sees connect directly (e.g. a
+// VPN client UniFi doesn't report): its record is created from
+// AssignedIP/ZoneOverride even though it's absent from every seen list.
+func TestReconcileManagedStaticDevicePublishedWhileUnseen(t *testing.T) {
+	now := time.Now()
+	existing := []db.Device{{
+		MAC:          "10:bb:cc:dd:ee:02",
+		Hostname:     "vpn-host",
+		ZoneOverride: testZone,
+		AddressMode:  db.AddressStatic,
+		AssignedIP:   "10.9.0.5",
+		Managed:      true,
+	}}
+
+	result := Reconcile(now, 1, existing, nil, testDNSConfig, fixedZone(testZone), nil)
+
+	if len(result.Changes) != 1 || result.Changes[0].Kind != ChangeCreate || result.Changes[0].IPAddress != "10.9.0.5" || result.Changes[0].Zone != testZone {
+		t.Fatalf("expected a create at 10.9.0.5 in %s, got %+v", testZone, result.Changes)
+	}
+	if result.Devices[0].IPAddress != "10.9.0.5" || result.Devices[0].Zone != testZone {
+		t.Errorf("device not updated: %+v", result.Devices[0])
+	}
+}
+
+// TestReconcileManagedStaticDeviceUpdatedWhileUnseen covers the same device
+// once it already has a record, needing an update (not a fresh create)
+// when its assigned address changes while it's still unseen.
+func TestReconcileManagedStaticDeviceUpdatedWhileUnseen(t *testing.T) {
+	now := time.Now()
+	existing := []db.Device{{
+		MAC:             "10:bb:cc:dd:ee:03",
+		Hostname:        "vpn-host",
+		Zone:            testZone,
+		IPAddress:       "10.9.0.5",
+		AddressMode:     db.AddressStatic,
+		AssignedIP:      "10.9.0.6",
+		Managed:         true,
+		DNSRecordSynced: true,
+	}}
+
+	result := Reconcile(now, 1, existing, nil, testDNSConfig, fixedZone(testZone), nil)
+
+	if len(result.Changes) != 1 || result.Changes[0].Kind != ChangeUpdate || result.Changes[0].IPAddress != "10.9.0.6" {
+		t.Fatalf("expected an update to 10.9.0.6, got %+v", result.Changes)
+	}
+}
+
+// TestReconcileManagedDeviceNotPublishedWithoutZone covers a managed
+// device that has never connected and has no pinned zone -- nothing to
+// publish to yet, same as any other pending registration.
+func TestReconcileManagedDeviceNotPublishedWithoutZone(t *testing.T) {
+	now := time.Now()
+	existing := []db.Device{{
+		MAC:         "10:bb:cc:dd:ee:04",
+		Hostname:    "vpn-host",
+		AddressMode: db.AddressStatic,
+		AssignedIP:  "10.9.0.5",
+		Managed:     true,
+	}}
+
+	result := Reconcile(now, 1, existing, nil, testDNSConfig, fixedZone(testZone), nil)
+
+	if len(result.Changes) != 0 {
+		t.Fatalf("expected no changes with no known zone, got %+v", result.Changes)
+	}
+}
+
 func TestReconcileEstimatesLeaseExpiryForDHCPClient(t *testing.T) {
 	now := time.Now()
 	client := makeClient("10:bb:cc:dd:ee:01", "Laptop", "")

@@ -9,6 +9,9 @@ services:
       - ./config:/etc/netreg/
     environment:
       NETREG_CONFIG: /etc/netreg/config.yaml
+      # Set in a local .env file (gitignored), not here. Only needed if
+      # ldap.url is configured.
+      NETREG_LDAP_BIND_PASSWORD: ${NETREG_LDAP_BIND_PASSWORD:-}
     restart: unless-stopped
 
 volumes:

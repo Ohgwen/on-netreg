@@ -9,13 +9,13 @@ import (
 )
 
 func (h *SettingsHandlers) apiIdentityRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/identities", h.apiListIdentities)
-	mux.HandleFunc("POST /api/v1/identities", h.apiAddIdentity)
-	mux.HandleFunc("POST /api/v1/identities/{id}", h.apiEditIdentity)
-	mux.HandleFunc("POST /api/v1/identities/{id}/delete", h.apiDeleteIdentity)
-	mux.HandleFunc("POST /api/v1/identities/{id}/members", h.apiAddIdentityMember)
-	mux.HandleFunc("POST /api/v1/identities/{id}/members/{memberID}", h.apiEditIdentityMember)
-	mux.HandleFunc("POST /api/v1/identities/{id}/members/{memberID}/delete", h.apiDeleteIdentityMember)
+	mux.HandleFunc("GET /api/v1/identities", requireScope(db.ScopeRead, h.apiListIdentities))
+	mux.HandleFunc("POST /api/v1/identities", requireScope(db.ScopeAdmin, h.apiAddIdentity))
+	mux.HandleFunc("POST /api/v1/identities/{id}", requireScope(db.ScopeAdmin, h.apiEditIdentity))
+	mux.HandleFunc("POST /api/v1/identities/{id}/delete", requireScope(db.ScopeAdmin, h.apiDeleteIdentity))
+	mux.HandleFunc("POST /api/v1/identities/{id}/members", requireScope(db.ScopeAdmin, h.apiAddIdentityMember))
+	mux.HandleFunc("POST /api/v1/identities/{id}/members/{memberID}", requireScope(db.ScopeAdmin, h.apiEditIdentityMember))
+	mux.HandleFunc("POST /api/v1/identities/{id}/members/{memberID}/delete", requireScope(db.ScopeAdmin, h.apiDeleteIdentityMember))
 }
 
 func (h *SettingsHandlers) apiIdentityByID(w http.ResponseWriter, r *http.Request) (db.Identity, bool) {

@@ -98,6 +98,14 @@ type Device struct {
 	// Excluded devices are tracked but never synced to DNS.
 	Excluded bool `gorm:"not null;default:false"`
 
+	// Managed devices with AddressMode Static have their DNS record
+	// published and kept in sync every cycle from AssignedIP even while
+	// UniFi doesn't currently report them connected (e.g. a VPN client),
+	// and are never torn down by absence-based deletion (see
+	// registry.Reconcile/shouldRemove). Meaningless for any other
+	// AddressMode -- handlers must reject setting it otherwise.
+	Managed bool `gorm:"not null;default:false"`
+
 	// DNSRecordSynced reflects whether the current Hostname/IPAddress pair
 	// has been successfully written to Technitium.
 	DNSRecordSynced bool `gorm:"not null;default:false"`
@@ -190,6 +198,7 @@ const (
 	SyncEventOverride   SyncEventAction = "override"
 	SyncEventExclude    SyncEventAction = "exclude"
 	SyncEventInclude    SyncEventAction = "include"
+	SyncEventManaged    SyncEventAction = "managed"
 	SyncEventForget     SyncEventAction = "forget"
 	SyncEventManualSync SyncEventAction = "manual_sync"
 	SyncEventAddressing SyncEventAction = "addressing"
@@ -218,10 +227,58 @@ type APIKey struct {
 	KeyPrefix string `gorm:"size:8;not null"`
 	// KeyHash is hex(sha256(raw key)), looked up on every API request.
 	KeyHash string `gorm:"size:64;not null;uniqueIndex"`
+	// Scope caps what this key can do (see APIKeyScope). Defaults to the
+	// least-privileged tier, so a key created before scopes existed -- or
+	// one some older client forgot to set a scope for -- never silently
+	// ends up with admin access.
+	Scope APIKeyScope `gorm:"size:16;not null;default:read"`
 
 	CreatedBy  string `gorm:"size:255"`
 	CreatedAt  time.Time
 	LastUsedAt *time.Time
+}
+
+// APIKeyScope caps what an API key can do, checked on every /api/v1/...
+// request (see internal/api/auth.APIKeyMiddleware and
+// internal/api/handlers.requireScope).
+type APIKeyScope string
+
+const (
+	// ScopeRead permits only GET endpoints.
+	ScopeRead APIKeyScope = "read"
+	// ScopeDeviceWrite additionally permits device mutations, alias
+	// mutations, registration, and sync triggers -- day-to-day automation,
+	// but not infrastructure config.
+	ScopeDeviceWrite APIKeyScope = "device_write"
+	// ScopeAdmin permits everything, including UniFi/Technitium
+	// credentials, networks, identities, and API key management itself.
+	ScopeAdmin APIKeyScope = "admin"
+)
+
+// apiKeyScopeRank orders scopes from least to most privileged, so Permits
+// can do a simple "do I have at least as much as is needed" comparison.
+var apiKeyScopeRank = map[APIKeyScope]int{
+	ScopeRead:        0,
+	ScopeDeviceWrite: 1,
+	ScopeAdmin:       2,
+}
+
+// Valid reports whether s is one of the known scopes.
+func (s APIKeyScope) Valid() bool {
+	_, ok := apiKeyScopeRank[s]
+	return ok
+}
+
+// Permits reports whether a key with scope s is allowed to perform an
+// operation that requires at least need. An invalid/unrecognized scope
+// never permits anything.
+func (s APIKeyScope) Permits(need APIKeyScope) bool {
+	have, ok := apiKeyScopeRank[s]
+	if !ok {
+		return false
+	}
+	want, ok := apiKeyScopeRank[need]
+	return ok && have >= want
 }
 
 // SystemActor identifies sync-engine-driven events, as opposed to a

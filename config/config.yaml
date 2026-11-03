@@ -40,6 +40,19 @@ oidc:
   groups_claim: groups
   admin_group: ""
 
+ldap:
+  url: ldaps://ad.owennetworks.live:636
+  bind_dn: cn=Administrator,cn=Users,dc=ad,dc=owennetworks,dc=live
+  # Set via the NETREG_LDAP_BIND_PASSWORD env var instead of here -- env
+  # vars always win over this file (see internal/config/config.go).
+  base_dn: OU=Users,OU=Primary,DC=ad,DC=owennetworks,DC=live
+  # start_tls: false             # upgrade a plain ldap:// connection
+  insecure_skip_verify: true
+  user_filter: "(&(objectCategory=person)(objectClass=user))"   # AD: "(&(objectCategory=person)(objectClass=user))"
+  username_attr: sAMAccountName                  # AD: sAMAccountName
+  display_name_attr: displayName                 # AD: displayName
+  mail_attr: mail
+
 server:
   listen_addr: ":8080"
   # Set to false (or run with -disable-auth) to serve the dashboard with no

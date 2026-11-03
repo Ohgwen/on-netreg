@@ -10,14 +10,14 @@ import (
 )
 
 func (h *SettingsHandlers) apiNetworkRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/networks", h.apiListNetworks)
-	mux.HandleFunc("POST /api/v1/networks", h.apiAddNetwork)
-	mux.HandleFunc("GET /api/v1/networks/{id}", h.apiNetworkDetail)
-	mux.HandleFunc("POST /api/v1/networks/{id}", h.apiEditNetwork)
-	mux.HandleFunc("POST /api/v1/networks/{id}/delete", h.apiDeleteNetwork)
-	mux.HandleFunc("POST /api/v1/networks/{id}/zone", h.apiSetNetworkZone)
-	mux.HandleFunc("POST /api/v1/networks/{id}/records", h.apiAddNetworkRecord)
-	mux.HandleFunc("POST /api/v1/networks/{id}/records/delete", h.apiDeleteNetworkRecord)
+	mux.HandleFunc("GET /api/v1/networks", requireScope(db.ScopeRead, h.apiListNetworks))
+	mux.HandleFunc("POST /api/v1/networks", requireScope(db.ScopeAdmin, h.apiAddNetwork))
+	mux.HandleFunc("GET /api/v1/networks/{id}", requireScope(db.ScopeRead, h.apiNetworkDetail))
+	mux.HandleFunc("POST /api/v1/networks/{id}", requireScope(db.ScopeAdmin, h.apiEditNetwork))
+	mux.HandleFunc("POST /api/v1/networks/{id}/delete", requireScope(db.ScopeAdmin, h.apiDeleteNetwork))
+	mux.HandleFunc("POST /api/v1/networks/{id}/zone", requireScope(db.ScopeAdmin, h.apiSetNetworkZone))
+	mux.HandleFunc("POST /api/v1/networks/{id}/records", requireScope(db.ScopeAdmin, h.apiAddNetworkRecord))
+	mux.HandleFunc("POST /api/v1/networks/{id}/records/delete", requireScope(db.ScopeAdmin, h.apiDeleteNetworkRecord))
 }
 
 func (h *SettingsHandlers) apiNetworkByID(w http.ResponseWriter, r *http.Request) (db.UnifiNetwork, bool) {
