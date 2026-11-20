@@ -5,6 +5,7 @@ mod macaddr;
 mod netcheck;
 mod registry;
 mod settings;
+mod sync;
 mod technitium;
 mod unifi;
 

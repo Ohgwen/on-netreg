@@ -135,4 +135,22 @@ mod tests {
         assert_eq!(mode.to_lowercase(), "wal");
         assert_eq!(timeout, 5000);
     }
+
+    #[tokio::test]
+    async fn migrate_creates_tables() {
+        use sea_orm::{EntityTrait, PaginatorTrait};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("netreg.db");
+        let conn = open(&DatabaseConfig {
+            driver: "sqlite".into(),
+            dsn: path.to_string_lossy().to_string(),
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(device::Entity::find().count(&conn).await.unwrap(), 0);
+        assert_eq!(unifi_controller::Entity::find().count(&conn).await.unwrap(), 0);
+        assert_eq!(identity::Entity::find().count(&conn).await.unwrap(), 0);
+        assert_eq!(api_key::Entity::find().count(&conn).await.unwrap(), 0);
+    }
 }

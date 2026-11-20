@@ -483,6 +483,7 @@ impl MigrationTrait for Migration {
 
 #[derive(DeriveIden)]
 enum Device {
+    #[sea_orm(iden = "devices")]
     Table,
     Id,
     Mac,
@@ -527,6 +528,7 @@ enum Device {
 
 #[derive(DeriveIden)]
 enum DeviceAlias {
+    #[sea_orm(iden = "device_aliases")]
     Table,
     Id,
     DeviceId,
@@ -543,6 +545,7 @@ enum DeviceAlias {
 
 #[derive(DeriveIden)]
 enum SyncEvent {
+    #[sea_orm(iden = "sync_events")]
     Table,
     Id,
     DeviceId,
@@ -556,6 +559,7 @@ enum SyncEvent {
 
 #[derive(DeriveIden)]
 enum UnifiController {
+    #[sea_orm(iden = "unifi_controllers")]
     Table,
     Id,
     Name,
@@ -572,6 +576,7 @@ enum UnifiController {
 
 #[derive(DeriveIden)]
 enum UnifiNetwork {
+    #[sea_orm(iden = "unifi_networks")]
     Table,
     Id,
     ControllerId,
@@ -614,6 +619,7 @@ enum AppSettings {
 
 #[derive(DeriveIden)]
 enum Identity {
+    #[sea_orm(iden = "identities")]
     Table,
     Id,
     Name,
@@ -633,6 +639,7 @@ enum Identity {
 
 #[derive(DeriveIden)]
 enum IdentityMember {
+    #[sea_orm(iden = "identity_members")]
     Table,
     Id,
     IdentityId,
@@ -644,6 +651,7 @@ enum IdentityMember {
 
 #[derive(DeriveIden)]
 enum ApiKey {
+    #[sea_orm(iden = "api_keys")]
     Table,
     Id,
     Name,

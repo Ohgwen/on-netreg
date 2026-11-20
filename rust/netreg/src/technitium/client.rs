@@ -5,7 +5,7 @@ use std::net::IpAddr;
 use std::sync::Mutex;
 
 use anyhow::{Context, Result};
-use reqwest::Client;
+use reqwest::Client as HttpClient;
 
 use crate::config::TechnitiumConfig;
 
@@ -14,22 +14,22 @@ use super::types::{
     ListZonesResponse, LoginResponse, UpdateRecordRequest, ZoneInfo,
 };
 
-pub struct DnsClient {
+pub struct Client {
     base_url: String,
     username: String,
     password: String,
 
-    http: Client,
+    http: HttpClient,
     token: Mutex<String>,
 }
 
-impl DnsClient {
+impl Client {
     pub fn new(cfg: &TechnitiumConfig) -> Self {
-        DnsClient {
+        Client {
             base_url: cfg.base_url.trim_end_matches('/').to_string(),
             username: cfg.username.clone(),
             password: cfg.password.clone(),
-            http: Client::new(),
+            http: HttpClient::new(),
             token: Mutex::new(String::new()),
         }
     }
