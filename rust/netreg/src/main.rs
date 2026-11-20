@@ -1,6 +1,7 @@
 mod apikeys;
 mod config;
 mod db;
+mod directory;
 mod macaddr;
 mod netcheck;
 mod registry;
