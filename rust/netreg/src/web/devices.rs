@@ -11,7 +11,7 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum_extra::extract::cookie::PrivateCookieJar;
 use chrono::NaiveDate;
 use sea_orm::entity::prelude::*;
-use sea_orm::{Condition, QueryOrder, QuerySelect};
+use sea_orm::{Condition, PaginatorTrait, QueryOrder, QuerySelect};
 use serde::Deserialize;
 
 use crate::db::{self, device, identity, sync_event, unifi_controller, unifi_network, SyncEventAction};
@@ -49,8 +49,10 @@ fn parse_filter_date(v: &str) -> Option<chrono::DateTime<chrono::Utc>> {
     Some(chrono::DateTime::from_naive_utc_and_offset(date.and_hms_opt(0, 0, 0)?, chrono::Utc))
 }
 
-pub async fn filtered_devices(conn: &DatabaseConnection, f: &DeviceFilters) -> Result<Vec<device::Model>, AppError> {
-    let mut query = device::Entity::find().order_by_asc(device::Column::Hostname);
+/// Builds the filtered (but unordered, unpaginated) device query shared by
+/// the HTML dashboard and the JSON API's device list.
+fn filter_query(f: &DeviceFilters) -> sea_orm::Select<device::Entity> {
+    let mut query = device::Entity::find();
 
     if !f.search.is_empty() {
         let like = f.search.clone();
@@ -90,7 +92,53 @@ pub async fn filtered_devices(conn: &DatabaseConnection, f: &DeviceFilters) -> R
         query = query.filter(device::Column::LastSeen.lt(t + chrono::Duration::days(1)));
     }
 
-    Ok(query.all(conn).await?)
+    query
+}
+
+pub async fn filtered_devices(conn: &DatabaseConnection, f: &DeviceFilters) -> Result<Vec<device::Model>, AppError> {
+    Ok(filter_query(f).order_by_asc(device::Column::Hostname).all(conn).await?)
+}
+
+/// Sortable dashboard columns that map directly onto a `devices` column
+/// (not ones that need a join, like console/network, or are computed,
+/// like the connection badge).
+fn sort_column(key: &str) -> Option<device::Column> {
+    match key {
+        "hostname" => Some(device::Column::Hostname),
+        "zone" => Some(device::Column::Zone),
+        "owner" => Some(device::Column::OwnerName),
+        "mac" => Some(device::Column::Mac),
+        "ip" => Some(device::Column::IpAddress),
+        "lastseen" => Some(device::Column::LastSeen),
+        _ => None,
+    }
+}
+
+/// One page of the filtered/sorted device list, plus the total count of
+/// matching devices (for the pager), capped to a sane page size so a
+/// crafted `page_size` can't force loading everything at once anyway.
+pub async fn paginated_devices(
+    conn: &DatabaseConnection,
+    f: &DeviceFilters,
+    sort: &str,
+    dir: &str,
+    page: u64,
+    page_size: u64,
+) -> Result<(Vec<device::Model>, u64), AppError> {
+    let page_size = page_size.clamp(10, 200);
+    let page = page.max(1);
+
+    let mut query = filter_query(f);
+    let column = sort_column(sort).unwrap_or(device::Column::Hostname);
+    query = if dir == "desc" { query.order_by_desc(column) } else { query.order_by_asc(column) };
+    // Hostname alone isn't unique, so tie-break on id for a stable order
+    // across pages.
+    query = query.order_by_asc(device::Column::Id);
+
+    let paginator = query.paginate(conn, page_size);
+    let total = paginator.num_items().await?;
+    let items = paginator.fetch_page(page - 1).await?;
+    Ok((items, total))
 }
 
 /// Looks up the Identity name for every non-nil identity_id among
@@ -214,8 +262,60 @@ pub async fn forget_one(st: &AppState, dev: &device::Model, actor: &str) -> Resu
 
 // ---- HTML handlers ----
 
-pub async fn dashboard(State(st): State<AppState>, Query(f): Query<DeviceFilters>, jar: PrivateCookieJar) -> Result<Html<String>, HtmlError> {
-    let devices = filtered_devices(&st.conn, &f).await?;
+/// Page/sort state for the dashboard, parsed independently of
+/// [`DeviceFilters`] (a second `Query` extractor reading the same query
+/// string) so it stays out of the JSON API's filter type.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PageSort {
+    #[serde(default = "default_page")]
+    pub page: u64,
+    #[serde(default = "default_page_size")]
+    pub page_size: u64,
+    #[serde(default)]
+    pub sort: String,
+    #[serde(default)]
+    pub dir: String,
+}
+
+fn default_page() -> u64 {
+    1
+}
+
+fn default_page_size() -> u64 {
+    50
+}
+
+/// Renders the current filters (not page/sort) as a trailing `key=val&`
+/// query-string prefix, so dashboard.html's pager/sort links can append
+/// their own `page=`/`sort=`/`dir=` without having to know what filters
+/// are set.
+fn filter_query_prefix(f: &DeviceFilters) -> String {
+    let pairs: [(&str, &str); 7] = [
+        ("q", &f.search),
+        ("network", &f.network),
+        ("zone", &f.zone),
+        ("console", &f.console),
+        ("created_from", &f.created_from),
+        ("created_to", &f.created_to),
+        ("seen_from", &f.seen_from),
+    ];
+    let mut ser = url::form_urlencoded::Serializer::new(String::new());
+    for (k, v) in pairs.into_iter().chain([("seen_to", f.seen_to.as_str())]) {
+        if !v.is_empty() {
+            ser.append_pair(k, v);
+        }
+    }
+    let qs = ser.finish();
+    if qs.is_empty() { qs } else { qs + "&" }
+}
+
+pub async fn dashboard(
+    State(st): State<AppState>,
+    Query(f): Query<DeviceFilters>,
+    Query(p): Query<PageSort>,
+    jar: PrivateCookieJar,
+) -> Result<Html<String>, HtmlError> {
+    let (devices, total) = paginated_devices(&st.conn, &f, &p.sort, &p.dir, p.page, p.page_size).await?;
     let names = identity_names(&st.conn, &devices).await?;
 
     let consoles = unifi_controller::Entity::find().order_by_asc(unifi_controller::Column::Name).all(&st.conn).await?;
@@ -254,6 +354,14 @@ pub async fn dashboard(State(st): State<AppState>, Query(f): Query<DeviceFilters
     let console_options = views::select_options(&consoles, &f.console, |c| c.id.to_string(), |c| c.name.clone());
     let zone_options = views::select_options(&zones, &f.zone, |z| z.clone(), |z| z.clone());
 
+    let page_size = p.page_size.clamp(10, 200);
+    let total_pages = total.div_ceil(page_size).max(1);
+    let page = p.page.max(1).min(total_pages);
+    let sort = if sort_column(&p.sort).is_some() { p.sort.clone() } else { "hostname".to_string() };
+    let dir = if p.dir == "desc" { "desc" } else { "asc" };
+    let page_start = if total == 0 { 0 } else { (page - 1) * page_size + 1 };
+    let page_end = ((page - 1) * page_size + views.len() as u64).min(total);
+
     let ctx = minijinja::context! {
         title => "Devices",
         devices => views,
@@ -271,8 +379,105 @@ pub async fn dashboard(State(st): State<AppState>, Query(f): Query<DeviceFilters
         user => user,
         is_admin => is_admin,
         ldap_enabled => st.directory.is_some(),
+        filter_qs => filter_query_prefix(&f),
+        total_count => total,
+        page => page,
+        page_size => page_size,
+        total_pages => total_pages,
+        page_start => page_start,
+        page_end => page_end,
+        sort => sort,
+        dir => dir,
     };
     Ok(Html(st.templates.render("dashboard", ctx)?))
+}
+
+/// Downloads every device matching the dashboard's current filters as
+/// CSV, ignoring pagination -- the dashboard only ever renders one page
+/// of rows, so client-side export (reading the DOM) can no longer see
+/// the full filtered set.
+pub async fn export_csv(State(st): State<AppState>, Query(f): Query<DeviceFilters>) -> Result<Response, HtmlError> {
+    let devices = filtered_devices(&st.conn, &f).await?;
+    let names = identity_names(&st.conn, &devices).await?;
+    let consoles = unifi_controller::Entity::find().all(&st.conn).await?;
+    let console_names: HashMap<u32, String> = consoles.into_iter().map(|c| (c.id, c.name)).collect();
+    let networks = unifi_network::Entity::find().all(&st.conn).await?;
+    let networks_by_id: HashMap<u32, unifi_network::Model> = networks.into_iter().map(|n| (n.id, n)).collect();
+
+    let mut out = String::new();
+    out.push_str("Hostname,Console,Network,Zone,Connection,Address,Owner,MAC,IP,Last seen,Status\n");
+    for d in devices {
+        let identity_name = d.identity_id.and_then(|id| names.get(&id).cloned()).unwrap_or_default();
+        let network = d.network_id.and_then(|nid| networks_by_id.get(&nid)).map(|n| n.name.clone()).unwrap_or_default();
+        let controller_name = console_names.get(&d.controller_id).cloned().unwrap_or_default();
+        let v = views::new_device_view(d, identity_name);
+
+        let connection = if !v.device.essid.is_empty() {
+            if v.device.signal != 0 {
+                format!("{} ({}), {} dBm", v.device.essid, v.device.radio_proto, v.device.signal)
+            } else {
+                format!("{} ({})", v.device.essid, v.device.radio_proto)
+            }
+        } else if v.device.sw_port != 0 {
+            format!("port {}", v.device.sw_port)
+        } else {
+            String::new()
+        };
+        let address = if v.device.address_mode == db::AddressMode::Static {
+            "static".to_string()
+        } else if v.device.is_fixed_ip {
+            "reserved".to_string()
+        } else if let Some(exp) = &v.lease_estimated_expiry_display {
+            format!("DHCP (est. {exp})")
+        } else {
+            "DHCP".to_string()
+        };
+        let owner = if !v.device.owner_name.is_empty() { v.device.owner_name.clone() } else { v.device.owner_username.clone() };
+        let status = if !v.identity_name.is_empty() {
+            format!("part of {}", v.identity_name)
+        } else if v.device.excluded {
+            "excluded".to_string()
+        } else if v.device.dns_record_synced {
+            "synced".to_string()
+        } else if v.device.ip_address.is_empty() {
+            if v.device.controller_id != 0 { "no IP".to_string() } else { "pre-registered".to_string() }
+        } else {
+            format!("error: {}", v.device.last_sync_error)
+        };
+
+        let row = [
+            v.effective_hostname.as_str(),
+            controller_name.as_str(),
+            network.as_str(),
+            v.device.zone.as_str(),
+            connection.as_str(),
+            address.as_str(),
+            owner.as_str(),
+            v.device.mac.as_str(),
+            v.device.ip_address.as_str(),
+            v.last_seen_display.as_deref().unwrap_or(""),
+            status.as_str(),
+        ];
+        out.push_str(&row.iter().map(|f| csv_escape(f)).collect::<Vec<_>>().join(","));
+        out.push('\n');
+    }
+
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"devices.csv\"".to_string()),
+        ],
+        out,
+    )
+        .into_response())
+}
+
+fn csv_escape(s: &str) -> String {
+    if s.contains(['"', ',', '\n']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
 }
 
 #[derive(Debug, Deserialize)]

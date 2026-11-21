@@ -2,6 +2,15 @@
 // client-side column sorting, pagination, a show/hide-columns panel, and
 // Copy/CSV export. Also wires up the devices table's select-all + bulk
 // action bar, when present.
+//
+// A table marked [data-server-driven] instead gets its paging and sorting
+// from the server (the rows present are already the current page, in the
+// current sort order -- see dashboard.html's pager/sort links), since
+// shipping every row to paginate/sort client-side is what froze the tab
+// with a few hundred devices. It still gets the Show/Hide Fields panel,
+// and Export reads data-export-url (the current filters, as a query
+// string, without page/sort) rather than the DOM, since the DOM only ever
+// holds one page.
 (function () {
   "use strict";
 
@@ -11,12 +20,13 @@
     var tbody = table.tBodies[0];
     var headerRow = table.tHead.rows[0];
     var storageKey = "dt:" + (container.dataset.storageKey || table.id || "table");
+    var serverDriven = !!container.dataset.serverDriven;
     var pageSize = parseInt(container.dataset.pageSize, 10) || 20;
 
     var allRows = Array.prototype.filter.call(tbody.rows, function (r) {
       return !r.querySelector("td.empty");
     });
-    if (allRows.length === 0) return;
+    if (allRows.length === 0 && !serverDriven) return;
 
     var headers = Array.prototype.slice.call(headerRow.cells);
     var sortState = { index: -1, dir: 1 };
@@ -25,9 +35,10 @@
     // Page, page size, sort and scroll position survive the round trip of
     // submitting a row's form and being redirected back, so an edit doesn't
     // dump you on page 1. Kept per tab (sessionStorage) and per URL, so
-    // different filters/searches each remember their own place.
+    // different filters/searches each remember their own place. Not used
+    // in server-driven mode: that state already lives in the URL.
     var viewKey = storageKey + ":view:" + location.pathname + stripFlash(location.search);
-    var saved = loadView();
+    var saved = serverDriven ? {} : loadView();
     if (saved.pageSize === "all" || [10, 20, 50, 100, 200].indexOf(saved.pageSize) >= 0) pageSize = saved.pageSize;
 
     var toolbar = document.createElement("div");
@@ -88,6 +99,21 @@
     }
 
     function doExport(kind) {
+      if (serverDriven) {
+        var base = container.dataset.exportUrl || "";
+        var url = base + (base.indexOf("?") >= 0 ? "&" : "?") + "format=" + (kind === "csv" ? "csv" : "tsv");
+        if (kind === "tsv") {
+          fetch(url, { credentials: "same-origin" })
+            .then(function (r) { return r.text(); })
+            .then(function (text) {
+              if (navigator.clipboard) navigator.clipboard.writeText(text).catch(function () {});
+            })
+            .catch(function () {});
+          return;
+        }
+        window.location = url;
+        return;
+      }
       var cols = exportableCols();
       var lines = [cols.map(function (c) { return escapeField(c.h.textContent.trim(), kind); }).join(kind === "csv" ? "," : "\t")];
       allRows.forEach(function (r) {
@@ -114,8 +140,8 @@
       return v;
     }
 
-    // --- Sorting ---
-    headers.forEach(function (h, idx) {
+    // --- Sorting --- (server-driven tables render their own sort links)
+    if (!serverDriven) headers.forEach(function (h, idx) {
       if (h.classList.contains("no-sort")) return;
       h.classList.add("sortable");
       h.setAttribute("tabindex", "0");
@@ -176,10 +202,13 @@
       return ((+m[1]) << 24) + ((+m[2]) << 16) + ((+m[3]) << 8) + (+m[4]);
     }
 
-    // --- Pagination ---
-    var pager = document.createElement("div");
-    pager.className = "dt-pager";
-    container.appendChild(pager);
+    // --- Pagination --- (server-driven tables render their own pager)
+    var pager;
+    if (!serverDriven) {
+      pager = document.createElement("div");
+      pager.className = "dt-pager";
+      container.appendChild(pager);
+    }
 
     function render() {
       var sizeVal = pageSize === "all" ? allRows.length : pageSize;
@@ -281,14 +310,16 @@
       } catch (e) {}
     }
 
-    if (typeof saved.sortIndex === "number" && saved.sortIndex >= 0) applySort(saved.sortIndex, saved.sortDir === -1 ? -1 : 1);
-    if (saved.page > 0) page = saved.page;
-    render();
+    if (!serverDriven) {
+      if (typeof saved.sortIndex === "number" && saved.sortIndex >= 0) applySort(saved.sortIndex, saved.sortDir === -1 ? -1 : 1);
+      if (saved.page > 0) page = saved.page;
+      render();
 
-    // Remember where the page was scrolled when leaving it (a row's form
-    // submit, a link), and put it back after the redirect brings us here.
-    window.addEventListener("pagehide", function () { saveView({ scrollY: window.scrollY }); });
-    if (saved.scrollY > 0) window.scrollTo(0, saved.scrollY);
+      // Remember where the page was scrolled when leaving it (a row's form
+      // submit, a link), and put it back after the redirect brings us here.
+      window.addEventListener("pagehide", function () { saveView({ scrollY: window.scrollY }); });
+      if (saved.scrollY > 0) window.scrollTo(0, saved.scrollY);
+    }
   }
 
   // stripFlash drops the one-shot ?flash= message so a page keeps the same

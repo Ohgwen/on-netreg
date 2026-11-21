@@ -122,6 +122,7 @@ fn build_router(state: web::AppState) -> Router {
     let mut dashboard = Router::new()
         .route("/", get(web::devices::dashboard))
         .route("/events", get(web::devices::events))
+        .route("/devices/export.csv", get(web::devices::export_csv))
         .route("/sync", post(web::devices::trigger_sync))
         .route("/sync/ptr", post(web::devices::repair_ptrs))
         .route("/sync/records", post(web::devices::repair_records))

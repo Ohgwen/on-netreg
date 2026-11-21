@@ -56,27 +56,32 @@
       <input type="date" id="seen-to" name="seen_to" title="Last seen to" value="{{ filter_seen_to }}">
     </div>
   </details>
+  <input type="hidden" name="sort" value="{{ sort }}">
+  <input type="hidden" name="dir" value="{{ dir }}">
+  <input type="hidden" name="page_size" value="{{ page_size }}">
   <button type="submit">Filter</button>
   {% if search or filter_console or filter_network or filter_zone or filter_created_from or filter_created_to or filter_seen_from or filter_seen_to %}<a href="/">Clear</a>{% endif %}
 </form>
 
+{% macro sort_th(key, label, extra_attrs) %}<th{{ extra_attrs }} class="sortable{% if sort == key %} sort-{{ dir }}{% endif %}"><a href="?{{ filter_qs }}sort={{ key }}&dir={% if sort == key and dir == "asc" %}desc{% else %}asc{% endif %}&page_size={{ page_size }}">{{ label }}</a></th>{% endmacro %}
+
 <form method="post" action="/devices/bulk" id="bulk-form">
-<div class="datatable" data-datatable data-storage-key="devices">
+<div class="datatable" data-datatable data-server-driven data-storage-key="devices" data-export-url="/devices/export.csv?{{ filter_qs }}">
 <div class="table-wrap">
 <table class="devices" id="devices-table">
 <thead>
 <tr>
   <th class="no-sort no-export col-check"><input type="checkbox" id="select-all" aria-label="Select all devices"></th>
-  <th data-key="hostname">Hostname</th>
-  <th data-key="console">Console</th>
-  <th data-key="network">Network</th>
-  <th data-key="zone">Zone</th>
-  <th data-key="conn" data-default-hidden="1" data-sort-type="text">Connection</th>
+  {{ sort_th("hostname", "Hostname", ' data-key="hostname"') }}
+  <th data-key="console" class="no-sort">Console</th>
+  <th data-key="network" class="no-sort">Network</th>
+  {{ sort_th("zone", "Zone", ' data-key="zone"') }}
+  <th data-key="conn" data-default-hidden="1" class="no-sort">Connection</th>
   <th data-key="lease" class="no-sort">Lease</th>
-  <th data-key="owner"{% if not ldap_enabled %} data-default-hidden="1"{% endif %}>Owner</th>
-  <th data-key="mac">MAC</th>
-  <th data-key="ip" data-sort-type="ip">IP</th>
-  <th data-key="lastseen" data-sort-type="date">Last seen</th>
+  {{ sort_th("owner", "Owner", (' data-key="owner"' ~ (' data-default-hidden="1"' if not ldap_enabled else ""))) }}
+  {{ sort_th("mac", "MAC", ' data-key="mac"') }}
+  {{ sort_th("ip", "IP", ' data-key="ip"') }}
+  {{ sort_th("lastseen", "Last seen", ' data-key="lastseen"') }}
   <th data-key="synced" class="no-sort">Synced</th>
   <th data-key="override" class="no-sort no-export">Override</th>
   <th class="no-sort no-export"></th>
@@ -138,6 +143,17 @@
 {% endfor %}
 </tbody>
 </table>
+</div>
+<div class="dt-pager">
+  <span class="dt-info">Showing {{ page_start }} to {{ page_end }} of {{ total_count }} entries</span>
+  <span class="dt-pagesize">Rows:
+    {% for n in [10, 20, 50, 100, 200] %}{% if n == page_size %}<strong>{{ n }}</strong>{% else %}<a href="?{{ filter_qs }}sort={{ sort }}&dir={{ dir }}&page_size={{ n }}">{{ n }}</a>{% endif %} {% endfor %}
+  </span>
+  <div class="dt-nav">
+    {% if page > 1 %}<a class="button" href="?{{ filter_qs }}sort={{ sort }}&dir={{ dir }}&page_size={{ page_size }}&page={{ page - 1 }}">Prev</a>{% else %}<span class="button" aria-disabled="true">Prev</span>{% endif %}
+    <span class="dt-page-label">Page {{ page }} of {{ total_pages }}</span>
+    {% if page < total_pages %}<a class="button" href="?{{ filter_qs }}sort={{ sort }}&dir={{ dir }}&page_size={{ page_size }}&page={{ page + 1 }}">Next</a>{% else %}<span class="button" aria-disabled="true">Next</span>{% endif %}
+  </div>
 </div>
 </div>
 <div class="bulk-bar" id="bulk-bar" hidden>
