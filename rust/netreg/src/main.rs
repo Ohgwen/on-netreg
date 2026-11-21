@@ -93,7 +93,14 @@ async fn run(config_path: Option<String>) -> anyhow::Result<()> {
 
     let app = build_router(state);
 
-    let listener = tokio::net::TcpListener::bind(&cfg.server.listen_addr).await?;
+    // A leading ":" (Go's net.Listen convention for "all interfaces") isn't
+    // a valid host for Rust's ToSocketAddrs, which runs it through
+    // getaddrinfo; expand it to the explicit wildcard address.
+    let bind_addr = match cfg.server.listen_addr.strip_prefix(':') {
+        Some(port) => format!("0.0.0.0:{port}"),
+        None => cfg.server.listen_addr.clone(),
+    };
+    let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     tracing::info!(addr = %cfg.server.listen_addr, "starting server");
 
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
