@@ -54,7 +54,7 @@ fn alias_zone(a: &device_alias::Model, dev: &device::Model) -> String {
 /// qualified name ("www.other.example.com") is matched against the known
 /// zones, longest first, and pins the alias there unless that is the
 /// device's own zone.
-async fn parse_alias(st: &AppState, dev: &device::Model, raw: &str) -> Result<(String, String), AppError> {
+pub(crate) async fn parse_alias(st: &AppState, dev: &device::Model, raw: &str) -> Result<(String, String), AppError> {
     let name = raw.trim().to_lowercase().trim_end_matches('.').to_string();
     if name.is_empty() {
         return Err(InputError("Enter an alias name or a fully qualified domain name.".into()).into());

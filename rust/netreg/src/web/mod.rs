@@ -19,6 +19,8 @@ pub mod register;
 pub mod settings;
 pub mod static_assets;
 mod templates;
+#[cfg(test)]
+mod tests;
 mod views;
 
 use std::ops::Deref;
@@ -189,6 +191,31 @@ impl FromRef<AppState> for Key {
 }
 
 impl AppState {
+    /// Builds a minimal AppState for unit tests: auth disabled, no OIDC,
+    /// and an Engine whose UniFi/DNS client factories panic if ever
+    /// actually invoked (every web-layer code path under test reaches DNS
+    /// and UniFi only through `dns_client()`/`unifi_writer()`, which fail
+    /// closed when those services simply aren't configured in the test
+    /// DB -- the same as a real, not-yet-configured instance).
+    #[cfg(test)]
+    pub fn for_test(conn: DatabaseConnection, directory: Option<Arc<dyn Directory>>) -> Self {
+        let new_unifi: crate::sync::NewUnifiClientFn = Box::new(|_: &crate::config::UnifiConfig| -> anyhow::Result<Arc<dyn crate::sync::UnifiClient>> {
+            anyhow::bail!("no unifi client in test")
+        });
+        let new_dns: crate::sync::NewDnsClientFn = Box::new(|_: &crate::config::TechnitiumConfig| -> Arc<dyn crate::sync::DnsClient> { panic!("no dns client in test") });
+        let engine = Arc::new(Engine::new(conn.clone(), [0u8; 32], new_unifi, new_dns));
+        AppState(Arc::new(Inner {
+            conn,
+            secret_key: [0u8; 32],
+            cookie_key: Key::from(&[0u8; 64]),
+            engine,
+            templates: templates::Templates::load(),
+            directory,
+            authenticator: None,
+            auth_enabled: false,
+        }))
+    }
+
     pub fn new(
         conn: DatabaseConnection,
         cfg: &Config,

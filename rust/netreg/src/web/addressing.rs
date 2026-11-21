@@ -127,7 +127,7 @@ async fn require_known_subnet(st: &AppState, ip: &str) -> Result<(), AppError> {
 
 /// Finds the network on `dev`'s own controller whose subnet contains `ip`
 /// -- the UniFi network a reservation for `ip` must be made on.
-async fn reservation_network(st: &AppState, dev: &device::Model, ip: &str) -> Result<unifi_network::Model, AppError> {
+pub(crate) async fn reservation_network(st: &AppState, dev: &device::Model, ip: &str) -> Result<unifi_network::Model, AppError> {
     if dev.controller_id == 0 {
         return Err(InputError("this device hasn't been seen by a UniFi console yet; connect it once, then try again".into()).into());
     }
