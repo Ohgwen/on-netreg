@@ -422,3 +422,196 @@ async fn forget_one_succeeds_when_nothing_needs_a_live_delete() {
     crate::web::devices::forget_one(&st, &dev, "admin").await.expect("forget_one should succeed with nothing to delete live");
 }
 
+// ---- JSON API, end to end through the real router + API-key middleware ----
+
+fn authed_request(method: &str, uri: &str, body: &str, key: &str) -> axum::http::Request<axum::body::Body> {
+    axum::http::Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("Authorization", format!("Bearer {key}"))
+        .header("Content-Type", "application/json")
+        .body(axum::body::Body::from(body.to_string()))
+        .unwrap()
+}
+
+fn plain_request(method: &str, uri: &str) -> axum::http::Request<axum::body::Body> {
+    axum::http::Request::builder().method(method).uri(uri).body(axum::body::Body::empty()).unwrap()
+}
+
+async fn body_string(resp: axum::response::Response) -> String {
+    let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    String::from_utf8_lossy(&body).to_string()
+}
+
+#[tokio::test]
+async fn api_list_and_get_device() {
+    use tower::ServiceExt;
+    let (st, _tmp) = test_state().await;
+    let (key, _) = crate::apikeys::generate(&st.conn, "test", "ci", crate::db::ApiKeyScope::Admin).await.unwrap();
+    device::ActiveModel {
+        mac: Set("aa:bb:cc:dd:ee:01".into()),
+        hostname: Set("printer".into()),
+        registered: Set(true),
+        controller_id: Set(0),
+        first_seen: Set(crate::db::zero_time()),
+        last_seen: Set(crate::db::zero_time()),
+        created_at: Set(Utc::now()),
+        updated_at: Set(Utc::now()),
+        ..Default::default()
+    }
+    .insert(&st.conn)
+    .await
+    .unwrap();
+    let router = crate::build_router(st);
+
+    let resp = router.clone().oneshot(authed_request("GET", "/api/v1/devices", "", &key)).await.unwrap();
+    assert_eq!(resp.status(), axum::http::StatusCode::OK);
+    let body = body_string(resp).await;
+    let devices: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap();
+    assert_eq!(devices.len(), 1, "body = {body}");
+
+    let resp = router.clone().oneshot(authed_request("GET", "/api/v1/devices/1", "", &key)).await.unwrap();
+    assert_eq!(resp.status(), axum::http::StatusCode::OK);
+    assert!(body_string(resp).await.contains("printer"));
+
+    let resp = router.clone().oneshot(authed_request("GET", "/api/v1/devices/999", "", &key)).await.unwrap();
+    assert_eq!(resp.status(), axum::http::StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn api_register_device() {
+    use tower::ServiceExt;
+    let (st, _tmp) = test_state().await;
+    let (key, _) = crate::apikeys::generate(&st.conn, "test", "ci", crate::db::ApiKeyScope::DeviceWrite).await.unwrap();
+    let router = crate::build_router(st.clone());
+
+    let resp = router.oneshot(authed_request("POST", "/api/v1/register", r#"{"mac":"aa:bb:cc:dd:ee:02","hostname":"new-device"}"#, &key)).await.unwrap();
+    assert_eq!(resp.status(), axum::http::StatusCode::CREATED, "body = {}", body_string(resp).await);
+
+    // The actor for an API-key-authenticated request is the key's own
+    // `name` ("test" here, from apikeys::generate's second argument) --
+    // matching main.rs's real precedence (API key name wins over any
+    // session), not the key's `created_by` ("ci").
+    let dev = device::Entity::find().filter(device::Column::Mac.eq("aa:bb:cc:dd:ee:02")).one(&st.conn).await.unwrap().unwrap();
+    assert_eq!(dev.effective_hostname(), "new-device");
+    assert_eq!(dev.registered_by, "test");
+
+    let events = crate::db::sync_event::Entity::find().filter(crate::db::sync_event::Column::Mac.eq(&dev.mac)).all(&st.conn).await.unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].actor, "test");
+}
+
+#[tokio::test]
+async fn api_toggle_exclude_and_forget() {
+    use tower::ServiceExt;
+    let (st, _tmp) = test_state().await;
+    let (key, _) = crate::apikeys::generate(&st.conn, "test", "ci", crate::db::ApiKeyScope::DeviceWrite).await.unwrap();
+    let now = Utc::now();
+    let dev = device::ActiveModel {
+        mac: Set("aa:bb:cc:dd:ee:03".into()),
+        hostname: Set("tv".into()),
+        controller_id: Set(0),
+        first_seen: Set(now),
+        last_seen: Set(now),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&st.conn)
+    .await
+    .unwrap();
+    let router = crate::build_router(st.clone());
+
+    let resp = router.clone().oneshot(authed_request("POST", "/api/v1/devices/1/exclude", r#"{"excluded":true}"#, &key)).await.unwrap();
+    assert_eq!(resp.status(), axum::http::StatusCode::OK, "body = {}", body_string(resp).await);
+    let got = device::Entity::find_by_id(dev.id).one(&st.conn).await.unwrap().unwrap();
+    assert!(got.excluded);
+
+    let resp = router.oneshot(authed_request("POST", "/api/v1/devices/1/forget", "", &key)).await.unwrap();
+    assert_eq!(resp.status(), axum::http::StatusCode::OK, "body = {}", body_string(resp).await);
+    assert!(device::Entity::find_by_id(dev.id).one(&st.conn).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn api_toggle_managed_requires_static() {
+    use tower::ServiceExt;
+    let (st, _tmp) = test_state().await;
+    let (key, _) = crate::apikeys::generate(&st.conn, "test", "ci", crate::db::ApiKeyScope::DeviceWrite).await.unwrap();
+    let now = Utc::now();
+    let dev = device::ActiveModel {
+        mac: Set("aa:bb:cc:dd:ee:05".into()),
+        hostname: Set("vpn-host".into()),
+        address_mode: Set(crate::db::AddressMode::Dhcp),
+        controller_id: Set(0),
+        first_seen: Set(now),
+        last_seen: Set(now),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&st.conn)
+    .await
+    .unwrap();
+    let router = crate::build_router(st.clone());
+
+    let resp = router.clone().oneshot(authed_request("POST", "/api/v1/devices/1/managed", r#"{"managed":true}"#, &key)).await.unwrap();
+    assert_eq!(resp.status(), axum::http::StatusCode::BAD_REQUEST, "body = {}", body_string(resp).await);
+
+    let mut active: device::ActiveModel = dev.into();
+    active.address_mode = Set(crate::db::AddressMode::Static);
+    active.assigned_ip = Set("10.0.0.5".into());
+    active.update(&st.conn).await.unwrap();
+
+    let resp = router.oneshot(authed_request("POST", "/api/v1/devices/1/managed", r#"{"managed":true}"#, &key)).await.unwrap();
+    assert_eq!(resp.status(), axum::http::StatusCode::OK, "body = {}", body_string(resp).await);
+    let got = device::Entity::find_by_id(1u32).one(&st.conn).await.unwrap().unwrap();
+    assert!(got.managed);
+}
+
+#[tokio::test]
+async fn api_scope_enforcement() {
+    use tower::ServiceExt;
+    let (st, _tmp) = test_state().await;
+    let now = Utc::now();
+    device::ActiveModel {
+        mac: Set("aa:bb:cc:dd:ee:06".into()),
+        hostname: Set("printer".into()),
+        controller_id: Set(0),
+        first_seen: Set(now),
+        last_seen: Set(now),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&st.conn)
+    .await
+    .unwrap();
+    let router = crate::build_router(st.clone());
+
+    let (read_key, _) = crate::apikeys::generate(&st.conn, "read", "ci", crate::db::ApiKeyScope::Read).await.unwrap();
+    let resp = router.clone().oneshot(authed_request("POST", "/api/v1/devices/1/exclude", "{}", &read_key)).await.unwrap();
+    assert_eq!(resp.status(), axum::http::StatusCode::FORBIDDEN, "read key on device-write endpoint");
+
+    let resp = router.clone().oneshot(authed_request("GET", "/api/v1/devices", "", &read_key)).await.unwrap();
+    assert_eq!(resp.status(), axum::http::StatusCode::OK, "read key on read endpoint");
+
+    let (write_key, _) = crate::apikeys::generate(&st.conn, "write", "ci", crate::db::ApiKeyScope::DeviceWrite).await.unwrap();
+    let resp = router.clone().oneshot(authed_request("POST", "/api/v1/devices/1/exclude", "{}", &write_key)).await.unwrap();
+    assert_eq!(resp.status(), axum::http::StatusCode::OK, "device_write key on device-write endpoint");
+
+    let resp = router.oneshot(plain_request("GET", "/api/v1/devices")).await.unwrap();
+    assert_eq!(resp.status(), axum::http::StatusCode::UNAUTHORIZED, "no key");
+}
+
+#[tokio::test]
+async fn api_unauthorized_path_is_404_json() {
+    use tower::ServiceExt;
+    let (st, _tmp) = test_state().await;
+    let (key, _) = crate::apikeys::generate(&st.conn, "test", "ci", crate::db::ApiKeyScope::Admin).await.unwrap();
+    let router = crate::build_router(st);
+
+    let resp = router.oneshot(authed_request("GET", "/api/v1/nope", "", &key)).await.unwrap();
+    assert_eq!(resp.status(), axum::http::StatusCode::NOT_FOUND);
+    assert!(body_string(resp).await.contains("\"error\""));
+}
+
