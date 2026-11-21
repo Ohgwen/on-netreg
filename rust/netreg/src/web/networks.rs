@@ -669,3 +669,62 @@ pub async fn remove_network_record(st: &AppState, rtype: &str, name: &str, value
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn form(pairs: &[(&str, &str)]) -> AddRecordForm {
+        let mut f = AddRecordForm::default();
+        for (k, v) in pairs {
+            match *k {
+                "type" => f.r#type = String::from(*v),
+                "name" => f.name = String::from(*v),
+                "value" => f.value = String::from(*v),
+                "ttl" => f.ttl = String::from(*v),
+                "ptr" => f.ptr = Some(String::from(*v)),
+                _ => panic!("unknown form key {k}"),
+            }
+        }
+        f
+    }
+
+    #[test]
+    fn build_record_request_cases() {
+        let n = unifi_network::Model { name: "IoT".into(), ip_subnet: "10.0.20.1/24".into(), ..Default::default() };
+        let cases: &[(&[(&str, &str)], &str, &str)] = &[
+            (&[("type", "A"), ("name", "cam"), ("value", "10.0.20.5"), ("ptr", "on")], "cam.iot.example.com", ""),
+            (&[("type", "A"), ("name", "cam.iot.example.com."), ("value", "10.0.20.5")], "cam.iot.example.com", ""),
+            (&[("type", "A"), ("name", "@"), ("value", "10.0.20.5")], "iot.example.com", ""),
+            (&[("type", "A"), ("name", "cam"), ("value", "10.0.99.5")], "", "outside"),
+            (&[("type", "CNAME"), ("name", "www"), ("value", "cam.iot.example.com.")], "www.iot.example.com", ""),
+            (&[("type", "CNAME"), ("name", "@"), ("value", "cam")], "", "apex"),
+            (&[("type", "PTR"), ("name", "10.0.20.5"), ("value", "cam.iot.example.com")], "5.20.0.10.in-addr.arpa", ""),
+            (&[("type", "PTR"), ("name", "10.9.20.5"), ("value", "cam.iot.example.com")], "", "outside"),
+            (&[("type", "TXT"), ("name", "bad name!"), ("value", "x")], "", "not a valid name"),
+            (&[("type", "MX"), ("name", "x"), ("value", "x")], "", "Choose one of"),
+        ];
+        for (pairs, want_domain, want_err) in cases {
+            let result = build_record_request(&n, "iot.example.com", &form(pairs));
+            if !want_err.is_empty() {
+                match result {
+                    Ok(req) => panic!("{pairs:?}: want err containing {want_err:?}, got Ok({req:?})"),
+                    Err(e) => assert!(e.to_string().contains(want_err), "{pairs:?}: err = {e}, want containing {want_err:?}"),
+                }
+            } else {
+                let req = result.unwrap_or_else(|e| panic!("{pairs:?}: unexpected err {e:?}"));
+                assert_eq!(req.domain, *want_domain, "{pairs:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn reverse_domain_cases() {
+        let cases: &[(&str, &str)] = &[("10.0.20.1/24", "20.0.10.in-addr.arpa"), ("10.0.20.1/26", "20.0.10.in-addr.arpa"), ("10.4.0.0/14", "10.in-addr.arpa"), ("10.4.0.0/16", "4.10.in-addr.arpa")];
+        for (subnet, want) in cases {
+            let net = Ipv4Net::from_str(subnet).unwrap();
+            let got = reverse_domain(net).unwrap_or_else(|e| panic!("{subnet}: {e}"));
+            assert_eq!(got, *want, "{subnet}");
+        }
+    }
+}
+

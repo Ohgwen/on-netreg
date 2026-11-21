@@ -360,3 +360,65 @@ async fn pages_render() {
     }
 }
 
+// ---- forget ----
+
+#[tokio::test]
+async fn forget_one_returns_error_when_dns_delete_fails() {
+    // No Technitium connection is configured in the test DB, so
+    // dns_client() itself fails -- the same "can't reach the live
+    // server" outcome Go's test gets from a fake client whose
+    // DeleteRecord always errors.
+    let (st, _tmp) = test_state().await;
+    let now = Utc::now();
+    let dev = device::ActiveModel {
+        mac: Set("aa:bb:cc:dd:ee:07".into()),
+        hostname: Set("printer".into()),
+        zone: Set("example.com".into()),
+        ip_address: Set("10.0.0.5".into()),
+        dns_record_synced: Set(true),
+        controller_id: Set(0),
+        first_seen: Set(now),
+        last_seen: Set(now),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&st.conn)
+    .await
+    .unwrap();
+
+    let err = crate::web::devices::forget_one(&st, &dev, "admin").await.unwrap_err();
+    assert!(matches!(err, AppError::BadGateway(_) | AppError::Internal(_)), "err = {err:?}");
+
+    // The device row is still removed -- decommissioning doesn't get
+    // stuck on an unreachable DNS server.
+    assert!(device::Entity::find_by_id(dev.id).one(&st.conn).await.unwrap().is_none());
+
+    let events = crate::db::sync_event::Entity::find().filter(crate::db::sync_event::Column::Mac.eq(&dev.mac)).all(&st.conn).await.unwrap();
+    assert_eq!(events.len(), 1);
+    assert!(!events[0].success);
+}
+
+#[tokio::test]
+async fn forget_one_succeeds_when_nothing_needs_a_live_delete() {
+    // DNSRecordSynced is false (never published), so forget_one never
+    // needs to reach a DNS server at all.
+    let (st, _tmp) = test_state().await;
+    let now = Utc::now();
+    let dev = device::ActiveModel {
+        mac: Set("aa:bb:cc:dd:ee:08".into()),
+        hostname: Set("printer".into()),
+        controller_id: Set(0),
+        first_seen: Set(now),
+        last_seen: Set(now),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&st.conn)
+    .await
+    .unwrap();
+
+    crate::web::devices::forget_one(&st, &dev, "admin").await.expect("forget_one should succeed with nothing to delete live");
+}
+
