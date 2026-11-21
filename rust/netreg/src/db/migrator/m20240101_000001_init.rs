@@ -72,6 +72,7 @@ impl MigrationTrait for Migration {
         manager
             .create_index(
                 Index::create()
+                    .if_not_exists()
                     .name("idx_device_controller_id")
                     .table(Device::Table)
                     .col(Device::ControllerId)
@@ -81,6 +82,7 @@ impl MigrationTrait for Migration {
         manager
             .create_index(
                 Index::create()
+                    .if_not_exists()
                     .name("idx_device_identity_id")
                     .table(Device::Table)
                     .col(Device::IdentityId)
@@ -90,6 +92,7 @@ impl MigrationTrait for Migration {
         manager
             .create_index(
                 Index::create()
+                    .if_not_exists()
                     .name("idx_device_last_seen")
                     .table(Device::Table)
                     .col(Device::LastSeen)
@@ -99,6 +102,7 @@ impl MigrationTrait for Migration {
         manager
             .create_index(
                 Index::create()
+                    .if_not_exists()
                     .name("idx_device_owner_username")
                     .table(Device::Table)
                     .col(Device::OwnerUsername)
@@ -134,6 +138,7 @@ impl MigrationTrait for Migration {
         manager
             .create_index(
                 Index::create()
+                    .if_not_exists()
                     .name("idx_device_alias_device_id")
                     .table(DeviceAlias::Table)
                     .col(DeviceAlias::DeviceId)
@@ -143,6 +148,7 @@ impl MigrationTrait for Migration {
         manager
             .create_index(
                 Index::create()
+                    .if_not_exists()
                     .name("idx_alias_device_label_zone")
                     .table(DeviceAlias::Table)
                     .col(DeviceAlias::DeviceId)
@@ -183,6 +189,7 @@ impl MigrationTrait for Migration {
         manager
             .create_index(
                 Index::create()
+                    .if_not_exists()
                     .name("idx_sync_event_mac")
                     .table(SyncEvent::Table)
                     .col(SyncEvent::Mac)
@@ -192,6 +199,7 @@ impl MigrationTrait for Migration {
         manager
             .create_index(
                 Index::create()
+                    .if_not_exists()
                     .name("idx_sync_event_actor")
                     .table(SyncEvent::Table)
                     .col(SyncEvent::Actor)
@@ -201,6 +209,7 @@ impl MigrationTrait for Migration {
         manager
             .create_index(
                 Index::create()
+                    .if_not_exists()
                     .name("idx_sync_event_created_at")
                     .table(SyncEvent::Table)
                     .col(SyncEvent::CreatedAt)
@@ -282,6 +291,7 @@ impl MigrationTrait for Migration {
         manager
             .create_index(
                 Index::create()
+                    .if_not_exists()
                     .name("idx_unifi_network_controller_unifi_id")
                     .table(UnifiNetwork::Table)
                     .col(UnifiNetwork::ControllerId)
@@ -407,6 +417,7 @@ impl MigrationTrait for Migration {
         manager
             .create_index(
                 Index::create()
+                    .if_not_exists()
                     .name("idx_identity_member_identity_id")
                     .table(IdentityMember::Table)
                     .col(IdentityMember::IdentityId)
@@ -416,6 +427,7 @@ impl MigrationTrait for Migration {
         manager
             .create_index(
                 Index::create()
+                    .if_not_exists()
                     .name("idx_identity_member_mac")
                     .table(IdentityMember::Table)
                     .col(IdentityMember::Mac)
