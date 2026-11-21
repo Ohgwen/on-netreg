@@ -63,7 +63,7 @@
   {% if search or filter_console or filter_network or filter_zone or filter_created_from or filter_created_to or filter_seen_from or filter_seen_to %}<a href="/">Clear</a>{% endif %}
 </form>
 
-{% macro sort_th(key, label, extra_attrs) %}<th{{ extra_attrs }} class="sortable{% if sort == key %} sort-{{ dir }}{% endif %}"><a href="?{{ filter_qs }}sort={{ key }}&dir={% if sort == key and dir == "asc" %}desc{% else %}asc{% endif %}&page_size={{ page_size }}">{{ label }}</a></th>{% endmacro %}
+{% macro sort_th(key, label, extra_attrs) %}<th{{ extra_attrs|safe }} class="sortable{% if sort == key %} sort-{{ dir }}{% endif %}"><a href="?{{ filter_qs }}sort={{ key }}&dir={% if sort == key and dir == "asc" %}desc{% else %}asc{% endif %}&page_size={{ page_size }}">{{ label }}</a></th>{% endmacro %}
 
 <form method="post" action="/devices/bulk" id="bulk-form">
 <div class="datatable" data-datatable data-server-driven data-storage-key="devices" data-export-url="/devices/export.csv?{{ filter_qs }}">

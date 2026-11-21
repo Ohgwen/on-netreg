@@ -20,6 +20,14 @@ macro_rules! page {
 impl Templates {
     pub fn load() -> Self {
         let mut env = Environment::new();
+        // Templates are registered by a bare name ("dashboard", not
+        // "dashboard.html"), but minijinja's default auto-escape policy
+        // decides purely from the template name's extension -- a bare
+        // name gets AutoEscape::None, silently turning off HTML escaping
+        // for every `{{ }}` in every page. Nothing here ever intends raw
+        // HTML output (no `|safe`, no HTML built in Rust), so force HTML
+        // escaping for all of them instead.
+        env.set_auto_escape_callback(|_name| minijinja::AutoEscape::Html);
         env.add_template("layout.html", include_str!("templates/layout.html")).expect("parsing layout.html");
         page!(env, "dashboard");
         page!(env, "events");
