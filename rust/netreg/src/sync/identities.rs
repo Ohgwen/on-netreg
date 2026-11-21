@@ -7,7 +7,7 @@ use sea_orm::{QueryOrder, TransactionTrait};
 use tracing::warn;
 
 use crate::config::TechnitiumConfig;
-use crate::db::{self, device, identity, identity_member, AppSettings, Identity};
+use crate::db::{device, identity, identity_member, AppSettings, Identity};
 use crate::registry::{self, MemberState};
 use crate::technitium;
 

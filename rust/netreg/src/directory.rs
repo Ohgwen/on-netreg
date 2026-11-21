@@ -19,7 +19,7 @@ pub struct NotFound;
 /// handful is plenty.
 const SEARCH_LIMIT: i32 = 15;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct User {
     pub username: String,
     pub name: String,

@@ -11,8 +11,7 @@ mod records;
 mod tests;
 
 pub use engine::{DnsClient, Engine, NewDnsClientFn, NewUnifiClientFn, UnifiClient};
-pub use ptr::PtrReport;
-pub use records::{RecordsReport, ErrNothingToRepair};
+pub use records::ErrNothingToRepair;
 
 use std::time::Duration;
 

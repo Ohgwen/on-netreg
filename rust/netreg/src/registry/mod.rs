@@ -10,9 +10,8 @@ mod oui;
 mod reconcile;
 
 pub use identity::{select_active, MemberState};
-pub use naming::{disambiguate, resolve, sanitize_label, taken_key};
+pub use naming::sanitize_label;
 pub use networks::NetworkMatcher;
-pub use oui::vendor_for;
 pub use reconcile::{
-    has_valid_ip, reconcile, Change, ChangeKind, NetworkInfo, ReconcileResult,
+    has_valid_ip, reconcile, Change, ChangeKind, NetworkInfo,
 };

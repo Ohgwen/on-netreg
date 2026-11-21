@@ -1,12 +1,12 @@
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Creates a new DNS record. See
 /// https://github.com/TechnitiumSoftware/DnsServer/blob/master/APIDOCS.md
 /// (POST /api/zones/records/add).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct AddRecordRequest {
     pub domain: String,
     pub zone: String,
@@ -63,7 +63,7 @@ pub struct DeleteRecordRequest {
 }
 
 /// A record as returned by /api/zones/records/get.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct DnsRecord {
     #[serde(default)]
     pub name: String,
@@ -120,7 +120,7 @@ pub struct GetRecordsInner {
 
 /// Describes one zone hosted on the Technitium server, as returned by
 /// /api/zones/list.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct ZoneInfo {
     #[serde(default)]
     pub name: String,

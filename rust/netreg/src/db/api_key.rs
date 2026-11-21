@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumIter, DeriveActiveEnum, Serialize, Deserialize, Default,
 )]
 #[sea_orm(rs_type = "String", db_type = "String(StringLen::N(16))")]
+#[serde(rename_all = "snake_case")]
 pub enum ApiKeyScope {
     /// Permits only GET endpoints.
     #[sea_orm(string_value = "read")]
@@ -29,6 +30,29 @@ impl ApiKeyScope {
     /// operation that requires at least `need`.
     pub fn permits(&self, need: ApiKeyScope) -> bool {
         *self >= need
+    }
+}
+
+impl std::str::FromStr for ApiKeyScope {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "read" => Ok(ApiKeyScope::Read),
+            "device_write" => Ok(ApiKeyScope::DeviceWrite),
+            "admin" => Ok(ApiKeyScope::Admin),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for ApiKeyScope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = match self {
+            ApiKeyScope::Read => "read",
+            ApiKeyScope::DeviceWrite => "device_write",
+            ApiKeyScope::Admin => "admin",
+        };
+        write!(f, "{s}")
     }
 }
 

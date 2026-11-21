@@ -9,9 +9,11 @@ name = "netreg"
 path = "src/main.rs"
 
 [dependencies]
+clap = { version = "4", features = ["derive", "env"] }
 tokio = { version = "1.40", features = ["full"] }
 axum = { version = "0.7", features = ["macros"] }
 axum-extra = { version = "0.9", features = ["cookie", "cookie-private"] }
+cookie = { version = "0.18", features = ["key-expansion"] }
 tower = "0.5"
 tower-http = { version = "0.6", features = ["compression-gzip", "fs", "trace"] }
 serde = { version = "1", features = ["derive"] }

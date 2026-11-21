@@ -7,5 +7,5 @@ mod networks;
 mod types;
 mod users;
 
-pub use client::{new, Api};
+pub use client::Api;
 pub use types::{Network, NetworkClient};

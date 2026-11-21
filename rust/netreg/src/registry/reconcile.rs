@@ -4,7 +4,7 @@ use std::net::IpAddr;
 use chrono::{DateTime, Utc};
 
 use crate::config::DnsConfig;
-use crate::db::{self, zero_time, AddressMode, Device};
+use crate::db::{self, AddressMode, Device};
 use crate::macaddr;
 use crate::unifi::NetworkClient;
 

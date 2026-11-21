@@ -96,7 +96,7 @@ pub struct ApiClient {
 
 /// A normalized view of a network/VLAN configured on a UniFi controller, as
 /// returned by GET /rest/networkconf.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct Network {
     pub id: String,
     pub name: String,

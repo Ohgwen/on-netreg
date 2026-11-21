@@ -24,6 +24,23 @@ pub struct Model {
     pub updated_at: DateTimeUtc,
 }
 
+impl Default for Model {
+    fn default() -> Self {
+        let zero = super::zero_time();
+        Model {
+            id: 0,
+            base_url: String::new(),
+            username: String::new(),
+            password_encrypted: String::new(),
+            ttl: 0,
+            create_ptr: false,
+            verify_dns_server: String::new(),
+            created_at: zero,
+            updated_at: zero,
+        }
+    }
+}
+
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {}
 

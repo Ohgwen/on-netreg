@@ -1,0 +1,43 @@
+{% extends "layout.html" %}
+{% block content %}
+<h1>Settings</h1>
+<nav class="subnav">
+  <a href="/settings/">General</a>
+  <a href="/settings/networks">Networks</a>
+  <a href="/settings/controllers">UniFi Controllers</a>
+  <a href="/settings/technitium" class="active">Technitium</a>
+  <a href="/settings/zones">Zones</a>
+  <a href="/settings/identities">Identities</a>
+  <a href="/settings/api-keys">API Keys</a>
+</nav>
+{% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+
+<form method="post" action="/settings/technitium" class="card form-grid">
+  <label>Base URL
+    <input type="text" name="base_url" value="{{ tech_settings.base_url }}" placeholder="http://technitium:5380" autocomplete="url" inputmode="url">
+  </label>
+  <label>Username
+    <input type="text" name="username" value="{{ tech_settings.username }}" autocomplete="username">
+  </label>
+  <label>Password
+    <input type="password" name="password" placeholder="(unchanged)" autocomplete="current-password">
+  </label>
+  <p class="hint">Leave blank to keep the currently stored password.</p>
+  <label>Default record TTL (seconds)
+    <input type="text" name="ttl" value="{{ tech_settings.ttl }}" inputmode="numeric" pattern="[0-9]*">
+  </label>
+  <label class="checkbox"><input type="checkbox" name="create_ptr" {% if tech_settings.create_ptr %}checked{% endif %}> Create PTR records</label>
+  <label>Verification DNS server
+    <input type="text" name="verify_dns_server" value="{{ tech_settings.verify_dns_server }}" placeholder="(default: Technitium server itself)" autocomplete="off">
+  </label>
+  <p class="hint">DNS server queried to confirm a written record actually resolves. Leave blank to query the Technitium server itself.</p>
+
+  <div class="actions">
+    <button type="submit">Save</button>
+  </div>
+</form>
+
+<form method="post" action="/settings/technitium/test" class="inline">
+  <button type="submit">Test connection</button>
+</form>
+{% endblock %}

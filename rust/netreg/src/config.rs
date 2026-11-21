@@ -446,6 +446,29 @@ pub fn parse_go_duration(s: &str) -> Option<Duration> {
     Some(total)
 }
 
+/// Formats seconds as a Go-style duration string ("1h30m0s", "90s"), the
+/// inverse of [`parse_go_duration`] -- for prefilling a form field with the
+/// currently configured value.
+pub fn format_go_duration_secs(total_secs: i64) -> String {
+    if total_secs == 0 {
+        return "0s".to_string();
+    }
+    let mut secs = total_secs;
+    let hours = secs / 3600;
+    secs %= 3600;
+    let mins = secs / 60;
+    secs %= 60;
+    let mut out = String::new();
+    if hours > 0 {
+        out.push_str(&format!("{hours}h"));
+    }
+    if mins > 0 || hours > 0 {
+        out.push_str(&format!("{mins}m"));
+    }
+    out.push_str(&format!("{secs}s"));
+    out
+}
+
 mod duration_secs {
     use super::parse_go_duration;
     use serde::{Deserialize, Deserializer};

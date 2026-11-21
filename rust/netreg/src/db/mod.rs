@@ -17,12 +17,8 @@ pub mod unifi_network;
 pub use api_key::{ApiKeyScope, Model as ApiKey};
 pub use app_settings::Model as AppSettings;
 pub use device::{AddressMode, Model as Device};
-pub use device_alias::Model as DeviceAlias;
 pub use identity::Model as Identity;
-pub use identity_member::Model as IdentityMember;
 pub use sync_event::{Model as SyncEvent, SyncEventAction};
-pub use technitium_settings::Model as TechnitiumSettings;
-pub use unifi_controller::Model as UnifiController;
 pub use unifi_network::Model as UnifiNetwork;
 
 /// Identifies sync-engine-driven events, as opposed to a specific logged-in

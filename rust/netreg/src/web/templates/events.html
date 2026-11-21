@@ -1,0 +1,48 @@
+{% extends "layout.html" %}
+{% block content %}
+<h1>Sync log</h1>
+<form method="get" action="/events" class="filter-form">
+  <label class="visually-hidden" for="filter-mac">Filter by MAC</label>
+  <input type="text" id="filter-mac" name="mac" placeholder="Filter by MAC" value="{{ filter_mac }}">
+  <label class="visually-hidden" for="filter-actor">Filter by user</label>
+  <select id="filter-actor" name="actor">
+    <option value="" {% if filter_actor == "" %}selected{% endif %}>All users</option>
+    {% for a in actor_options %}
+    <option value="{{ a.value }}" {% if a.selected %}selected{% endif %}>{{ a.label }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">Filter</button>
+  {% if filter_mac or filter_actor %}<a href="/events">Clear</a>{% endif %}
+</form>
+<div class="datatable" data-datatable data-storage-key="events">
+<div class="table-wrap">
+<table class="events" id="events-table">
+<thead>
+<tr>
+  <th data-key="time" data-sort-type="date">Time</th>
+  <th data-key="mac">MAC</th>
+  <th data-key="actor">Actor</th>
+  <th data-key="action">Action</th>
+  <th data-key="result" class="no-sort">Result</th>
+  <th data-key="detail">Detail</th>
+</tr>
+</thead>
+<tbody>
+{% for e in events %}
+<tr class="{% if not e.success %}error{% endif %}">
+  <td>{{ e.created_at_display }}</td>
+  <td class="mono">{{ e.mac }}</td>
+  <td>{{ e.actor }}</td>
+  <td>{{ e.action }}</td>
+  <td>{% if e.success %}<span class="badge badge-ok">ok</span>{% else %}<span class="badge badge-error">error</span>{% endif %}</td>
+  <td>{{ e.detail }}</td>
+</tr>
+{% else %}
+<tr><td colspan="6" class="empty">No sync events yet.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</div>
+<script src="/static/tables.js"></script>
+{% endblock %}
