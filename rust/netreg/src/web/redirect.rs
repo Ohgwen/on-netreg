@@ -27,6 +27,8 @@ pub fn with_flash(path: &str, flash: &str) -> String {
     if pairs.is_empty() {
         return base.to_string();
     }
+    // Matches Go's url.Values.Encode(), which sorts by key.
+    pairs.sort();
     let qs: String = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(&pairs).finish();
     format!("{base}?{qs}")
 }
@@ -49,4 +51,29 @@ pub fn same_site_referer(headers: &HeaderMap) -> Option<String> {
         Some(q) => format!("{path}?{q}"),
         None => path.to_string(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::response::IntoResponse;
+
+    #[test]
+    fn redirect_back_keeps_filters_and_replaces_flash() {
+        let cases: &[(&str, &str)] = &[
+            ("http://netreg.local/?zone=iot.int&q=tv&flash=old", "/?flash=Saved&q=tv&zone=iot.int"),
+            ("http://netreg.local/devices/30", "/devices/30?flash=Saved"),
+            ("http://evil.example/phish", "/?flash=Saved"), // other host: ignored
+            ("", "/?flash=Saved"),
+        ];
+        for (referer, want) in cases {
+            let mut headers = HeaderMap::new();
+            headers.insert(axum::http::header::HOST, "netreg.local".parse().unwrap());
+            if !referer.is_empty() {
+                headers.insert(axum::http::header::REFERER, referer.parse().unwrap());
+            }
+            let got = redirect_back(&headers, "/", "Saved");
+            assert_eq!(got.into_response().headers().get("location").unwrap().to_str().unwrap(), *want, "referer {referer:?}");
+        }
+    }
 }

@@ -322,3 +322,41 @@ async fn static_address_must_be_in_known_subnet() {
     validate_assigned_ip(&st, &dev, crate::db::AddressMode::Static, "10.0.0.77").await.expect("address in a known subnet rejected");
 }
 
+// ---- full-router page rendering ----
+
+#[tokio::test]
+async fn pages_render() {
+    use tower::ServiceExt;
+
+    let (st, _tmp) = test_state().await;
+    let now = Utc::now();
+    device::ActiveModel {
+        mac: Set("aa:bb:cc:dd:ee:09".into()),
+        hostname: Set("pre".into()),
+        controller_id: Set(0),
+        registered: Set(true),
+        owner_username: Set("alice".into()),
+        owner_name: Set("Alice A".into()),
+        first_seen: Set(crate::db::zero_time()),
+        last_seen: Set(crate::db::zero_time()),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&st.conn)
+    .await
+    .unwrap();
+
+    let router = crate::build_router(st);
+    let cases: &[(&str, &str)] = &[("/", "alice a"), ("/register", "assign to user"), ("/devices/1", "not connected yet"), ("/users/search?q=al", "[]")];
+    for (path, want) in cases {
+        let req = axum::http::Request::builder().uri(*path).body(axum::body::Body::empty()).unwrap();
+        let resp = router.clone().oneshot(req).await.unwrap();
+        let status = resp.status();
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let body = String::from_utf8_lossy(&body).to_lowercase();
+        assert_eq!(status, axum::http::StatusCode::OK, "GET {path}: body = {body}");
+        assert!(body.contains(want), "GET {path}: missing {want:?}\n{body}");
+    }
+}
+
