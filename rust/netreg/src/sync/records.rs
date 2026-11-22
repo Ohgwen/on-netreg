@@ -44,7 +44,7 @@ impl Engine {
         let _guard = self.run_mutex.lock().await;
         let mut report = RecordsReport::default();
 
-        let dns_cfg = settings::load_technitium(&self.conn, &self.secret_key)
+        let dns_cfg = settings::load_technitium(&self.conn, &self.secret_key, &self.cfg)
             .await
             .context("loading technitium settings")?;
         let dns = (self.new_dns_client)(&dns_cfg);
@@ -57,11 +57,14 @@ impl Engine {
             .await
             .context("loading devices")?;
         for d in &devices {
-            if !registry::has_valid_ip(&d.ip_address) || d.hostname.is_empty() || d.zone.is_empty() {
-                continue;
+            if registry::has_valid_ip(&d.ip_address) && !d.hostname.is_empty() && !d.zone.is_empty() {
+                self.repair_one(dns.as_ref(), &dns_cfg, "A", &d.mac, &d.hostname, &d.zone, &d.ip_address, &mut report)
+                    .await;
             }
-            self.repair_one(dns.as_ref(), &dns_cfg, &d.mac, &d.hostname, &d.zone, &d.ip_address, &mut report)
-                .await;
+            if registry::has_valid_ipv6(&d.ipv6_address) && !d.hostname.is_empty() && !d.zone.is_empty() {
+                self.repair_one(dns.as_ref(), &dns_cfg, "AAAA", &d.mac, &d.hostname, &d.zone, &d.ipv6_address, &mut report)
+                    .await;
+            }
         }
 
         let identities = identity::Entity::find()
@@ -73,7 +76,7 @@ impl Engine {
             if !registry::has_valid_ip(&i.ip_address) || i.synced_hostname.is_empty() || i.zone.is_empty() {
                 continue;
             }
-            self.repair_one(dns.as_ref(), &dns_cfg, "", &i.synced_hostname, &i.zone, &i.ip_address, &mut report)
+            self.repair_one(dns.as_ref(), &dns_cfg, "A", "", &i.synced_hostname, &i.zone, &i.ip_address, &mut report)
                 .await;
         }
 
@@ -101,14 +104,18 @@ impl Engine {
             anyhow::bail!("device has no address record to repair");
         }
 
-        let dns_cfg = settings::load_technitium(&self.conn, &self.secret_key)
+        let dns_cfg = settings::load_technitium(&self.conn, &self.secret_key, &self.cfg)
             .await
             .context("loading technitium settings")?;
         let dns = (self.new_dns_client)(&dns_cfg);
 
         let mut report = RecordsReport::default();
-        self.repair_one(dns.as_ref(), &dns_cfg, &dev.mac, &dev.hostname, &dev.zone, &dev.ip_address, &mut report)
+        self.repair_one(dns.as_ref(), &dns_cfg, "A", &dev.mac, &dev.hostname, &dev.zone, &dev.ip_address, &mut report)
             .await;
+        if registry::has_valid_ipv6(&dev.ipv6_address) {
+            self.repair_one(dns.as_ref(), &dns_cfg, "AAAA", &dev.mac, &dev.hostname, &dev.zone, &dev.ipv6_address, &mut report)
+                .await;
+        }
         if !report.errors.is_empty() {
             anyhow::bail!(report.errors.join("; "));
         }
@@ -126,6 +133,7 @@ impl Engine {
         &self,
         dns: &dyn DnsClient,
         dns_cfg: &TechnitiumConfig,
+        record_type: &str,
         mac: &str,
         hostname: &str,
         zone: &str,
@@ -145,7 +153,7 @@ impl Engine {
         };
 
         for rec in &records {
-            if rec.r#type.eq_ignore_ascii_case("A") && rec.name.trim_end_matches('.').eq_ignore_ascii_case(&name) {
+            if rec.r#type.eq_ignore_ascii_case(record_type) && rec.name.trim_end_matches('.').eq_ignore_ascii_case(&name) {
                 if let Some(ip_val) = rec.rdata.get("ipAddress").and_then(|v| v.as_str()) {
                     if ip_val == ip {
                         return; // already correct, nothing to do
@@ -158,7 +166,7 @@ impl Engine {
             .add_record(&technitium::AddRecordRequest {
                 domain: name.clone(),
                 zone: zone.to_string(),
-                r#type: "A".to_string(),
+                r#type: record_type.to_string(),
                 ttl: dns_cfg.ttl,
                 ip_address: ip.to_string(),
                 overwrite: true,

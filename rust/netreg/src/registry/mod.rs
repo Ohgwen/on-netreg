@@ -13,5 +13,5 @@ pub use identity::{select_active, MemberState};
 pub use naming::sanitize_label;
 pub use networks::NetworkMatcher;
 pub use reconcile::{
-    has_valid_ip, reconcile, Change, ChangeKind, NetworkInfo,
+    has_valid_ip, has_valid_ipv6, reconcile, Change, ChangeKind, NetworkInfo,
 };

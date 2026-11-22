@@ -49,12 +49,51 @@ pub struct LdapConfig {
     pub mail_attr: String,
     #[serde(with = "duration_secs")]
     pub timeout: Duration,
+
+    // The following are all optional FreeIPA/RFC2307-style attributes used
+    // only by the user-profile cache (crate::freeipa); leaving any of them
+    // blank just means that piece of info never populates. phone/mobile/
+    // title/department/street/city/state/postal_code/manager_attr are user
+    // attributes; memberof_attr covers both users' and hosts' group
+    // memberships.
+    pub phone_attr: String,
+    pub mobile_attr: String,
+    pub title_attr: String,
+    pub department_attr: String,
+    pub street_attr: String,
+    pub city_attr: String,
+    pub state_attr: String,
+    pub postal_code_attr: String,
+    pub manager_attr: String,
+    pub memberof_attr: String,
+
+    // Host linking: a device's FreeIPA host entry is looked up by matching
+    // its FQDN. Blank hosts_base_dn disables host linking entirely.
+    pub hosts_base_dn: String,
+    pub host_object_class: String,
+    pub host_fqdn_attr: String,
+    pub host_macaddress_attr: String,
+    pub host_description_attr: String,
+    pub host_memberof_attr: String,
+
+    /// The FreeIPA WebUI's base URL (e.g. https://ipa.example.com), used to
+    /// link a user/host's cached profile to its FreeIPA page. Blank just
+    /// means no link is shown; the cached data still displays.
+    pub web_url: String,
+    /// How often the user/host profile cache (crate::freeipa) refreshes.
+    #[serde(with = "duration_secs")]
+    pub cache_sync_interval: Duration,
 }
 
 impl LdapConfig {
     /// Reports whether an LDAP directory is configured.
     pub fn enabled(&self) -> bool {
         !self.url.is_empty()
+    }
+
+    /// Reports whether FreeIPA host linking is configured.
+    pub fn hosts_enabled(&self) -> bool {
+        self.enabled() && !self.hosts_base_dn.is_empty()
     }
 }
 
@@ -190,6 +229,24 @@ impl Default for Config {
                 display_name_attr: "cn".into(),
                 mail_attr: "mail".into(),
                 timeout: Duration::from_secs(10),
+                phone_attr: String::new(),
+                mobile_attr: String::new(),
+                title_attr: String::new(),
+                department_attr: String::new(),
+                street_attr: String::new(),
+                city_attr: String::new(),
+                state_attr: String::new(),
+                postal_code_attr: String::new(),
+                manager_attr: String::new(),
+                memberof_attr: "memberOf".into(),
+                hosts_base_dn: String::new(),
+                host_object_class: "(objectClass=ipahost)".into(),
+                host_fqdn_attr: "fqdn".into(),
+                host_macaddress_attr: "macAddress".into(),
+                host_description_attr: "description".into(),
+                host_memberof_attr: "memberOf".into(),
+                web_url: String::new(),
+                cache_sync_interval: Duration::from_secs(3600),
             },
         }
     }
@@ -272,18 +329,11 @@ fn validate(c: &Config) -> Result<()> {
                 .to_string(),
         );
     }
-    if c.server.auth_enabled {
-        if c.oidc.issuer_url.is_empty() {
-            problems.push(
-                "oidc.issuer_url is required (or set server.auth_enabled: false)".to_string(),
-            );
-        }
-        if c.oidc.client_id.is_empty() {
-            problems.push(
-                "oidc.client_id is required (or set server.auth_enabled: false)".to_string(),
-            );
-        }
-    }
+    // oidc.issuer_url/client_id are no longer required here even when
+    // server.auth_enabled is true: they can now live in the DB instead of
+    // config.yaml (see `settings::load_oidc`), which doesn't exist yet at
+    // this point in startup. `main::run` checks the DB+config-merged
+    // value instead, once the database is open.
 
     if c.ldap.enabled() {
         if c.ldap.base_dn.is_empty() {
@@ -393,6 +443,24 @@ fn apply_env_overrides(cfg: &mut Config) {
     );
     s("NETREG_LDAP_MAIL_ATTR", &mut cfg.ldap.mail_attr);
     dur("NETREG_LDAP_TIMEOUT", &mut cfg.ldap.timeout);
+    s("NETREG_LDAP_PHONE_ATTR", &mut cfg.ldap.phone_attr);
+    s("NETREG_LDAP_MOBILE_ATTR", &mut cfg.ldap.mobile_attr);
+    s("NETREG_LDAP_TITLE_ATTR", &mut cfg.ldap.title_attr);
+    s("NETREG_LDAP_DEPARTMENT_ATTR", &mut cfg.ldap.department_attr);
+    s("NETREG_LDAP_STREET_ATTR", &mut cfg.ldap.street_attr);
+    s("NETREG_LDAP_CITY_ATTR", &mut cfg.ldap.city_attr);
+    s("NETREG_LDAP_STATE_ATTR", &mut cfg.ldap.state_attr);
+    s("NETREG_LDAP_POSTAL_CODE_ATTR", &mut cfg.ldap.postal_code_attr);
+    s("NETREG_LDAP_MANAGER_ATTR", &mut cfg.ldap.manager_attr);
+    s("NETREG_LDAP_MEMBEROF_ATTR", &mut cfg.ldap.memberof_attr);
+    s("NETREG_LDAP_HOSTS_BASE_DN", &mut cfg.ldap.hosts_base_dn);
+    s("NETREG_LDAP_HOST_OBJECT_CLASS", &mut cfg.ldap.host_object_class);
+    s("NETREG_LDAP_HOST_FQDN_ATTR", &mut cfg.ldap.host_fqdn_attr);
+    s("NETREG_LDAP_HOST_MACADDRESS_ATTR", &mut cfg.ldap.host_macaddress_attr);
+    s("NETREG_LDAP_HOST_DESCRIPTION_ATTR", &mut cfg.ldap.host_description_attr);
+    s("NETREG_LDAP_HOST_MEMBEROF_ATTR", &mut cfg.ldap.host_memberof_attr);
+    s("NETREG_LDAP_WEB_URL", &mut cfg.ldap.web_url);
+    dur("NETREG_LDAP_CACHE_SYNC_INTERVAL", &mut cfg.ldap.cache_sync_interval);
 
     s("NETREG_SERVER_LISTEN_ADDR", &mut cfg.server.listen_addr);
     b("NETREG_SERVER_AUTH_ENABLED", &mut cfg.server.auth_enabled);

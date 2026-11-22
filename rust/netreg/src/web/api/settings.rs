@@ -16,7 +16,7 @@ use super::require_scope;
 
 pub async fn general(State(st): State<AppState>, key: MaybeApiKey) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Read)?;
-    let app = settings::load_app(&st.conn).await?;
+    let app = settings::load_app(&st).await?;
     Ok(Json(app).into_response())
 }
 

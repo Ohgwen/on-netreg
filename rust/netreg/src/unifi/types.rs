@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::Deserialize;
 
 /// A normalized view of a client reported by the UniFi Network API, merged
@@ -10,6 +12,12 @@ pub struct NetworkClient {
     /// The DHCP-reported hostname, if any.
     pub hostname: String,
     pub ip: String,
+    /// The first global-scope IPv6 address found among this client's raw
+    /// fields, if any -- see [`super::clients::first_ipv6`]. Empty if none
+    /// found; the exact raw field UniFi reports this under (if any) is
+    /// unconfirmed, since neither UniFi's official API nor any community
+    /// client library models one.
+    pub ipv6: String,
     pub is_wired: bool,
     pub is_guest: bool,
     pub is_fixed_ip: bool,
@@ -92,6 +100,12 @@ pub struct ApiClient {
     pub tx_bytes: i64,
     #[serde(default)]
     pub blocked: bool,
+
+    /// Every other field UniFi sent that isn't modeled above, kept so
+    /// [`super::clients::first_ipv6`] can look for an IPv6 address under
+    /// whatever key the controller actually uses -- see [`NetworkClient::ipv6`].
+    #[serde(flatten)]
+    pub extra: HashMap<String, serde_json::Value>,
 }
 
 /// A normalized view of a network/VLAN configured on a UniFi controller, as

@@ -137,7 +137,7 @@ impl Engine {
             if u.outcome_key.is_empty() {
                 continue;
             }
-            let Some(outcome) = outcomes.get(&u.outcome_key) else { continue };
+            let Some(outcome) = outcomes.get(&(u.outcome_key.clone(), "A".to_string())) else { continue };
             u.ident.dns_record_synced = outcome.synced;
             u.ident.last_sync_error = outcome.err_msg.clone();
 
@@ -200,6 +200,7 @@ fn identity_change(
         let change = registry::Change {
             kind: registry::ChangeKind::Delete,
             mac: ident.active_mac.clone(),
+            record_type: "A".to_string(),
             previous_hostname: ident.synced_hostname.clone(),
             previous_ip_address: ident.ip_address.clone(),
             previous_zone: ident.zone.clone(),
@@ -220,6 +221,7 @@ fn identity_change(
         Some(registry::Change {
             kind: registry::ChangeKind::Create,
             mac: active.mac.clone(),
+            record_type: "A".to_string(),
             hostname: hostname.to_string(),
             ip_address: active.ip_address.clone(),
             zone: ident.zone.clone(),
@@ -229,6 +231,7 @@ fn identity_change(
         Some(registry::Change {
             kind: registry::ChangeKind::Update,
             mac: active.mac.clone(),
+            record_type: "A".to_string(),
             hostname: hostname.to_string(),
             ip_address: active.ip_address.clone(),
             zone: ident.zone.clone(),

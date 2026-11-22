@@ -21,6 +21,7 @@ pub mod static_assets;
 mod templates;
 #[cfg(test)]
 mod tests;
+pub mod users;
 mod views;
 
 use std::ops::Deref;
@@ -164,9 +165,17 @@ pub struct Inner {
     pub cookie_key: Key,
     pub engine: Arc<Engine>,
     pub templates: templates::Templates,
-    pub directory: Option<Arc<dyn Directory>>,
     pub authenticator: Option<Authenticator>,
     pub auth_enabled: bool,
+    /// The config.yaml/env-loaded config, kept around so `settings::load_*`
+    /// calls can overlay it onto DB/UI-managed values -- see
+    /// `settings::overlay`. Never re-read from disk after startup.
+    pub cfg: Config,
+    /// Test-only seam: when set, `directory()` returns this directly
+    /// instead of building an `LdapDirectory` from the merged DB/config
+    /// settings, so tests can inject a fake without a real LDAP server.
+    /// Always `None` outside `for_test`.
+    pub directory_override: Option<Arc<dyn Directory>>,
 }
 
 /// The shared application state handed to every axum handler. A thin,
@@ -203,16 +212,17 @@ impl AppState {
             anyhow::bail!("no unifi client in test")
         });
         let new_dns: crate::sync::NewDnsClientFn = Box::new(|_: &crate::config::TechnitiumConfig| -> Arc<dyn crate::sync::DnsClient> { panic!("no dns client in test") });
-        let engine = Arc::new(Engine::new(conn.clone(), [0u8; 32], new_unifi, new_dns));
+        let engine = Arc::new(Engine::new(conn.clone(), [0u8; 32], Config::default(), new_unifi, new_dns));
         AppState(Arc::new(Inner {
             conn,
             secret_key: [0u8; 32],
             cookie_key: Key::from(&[0u8; 64]),
             engine,
             templates: templates::Templates::load(),
-            directory,
             authenticator: None,
             auth_enabled: false,
+            cfg: Config::default(),
+            directory_override: directory,
         }))
     }
 
@@ -220,7 +230,6 @@ impl AppState {
         conn: DatabaseConnection,
         cfg: &Config,
         engine: Arc<Engine>,
-        directory: Option<Arc<dyn Directory>>,
         authenticator: Option<Authenticator>,
     ) -> Self {
         let secret_key = crate::settings::key(&cfg.server.session_secret);
@@ -231,17 +240,53 @@ impl AppState {
             cookie_key,
             engine,
             templates: templates::Templates::load(),
-            directory,
             authenticator,
             auth_enabled: cfg.server.auth_enabled,
+            cfg: cfg.clone(),
+            directory_override: None,
         }))
     }
 
     pub async fn dns_client(&self) -> Result<crate::technitium::Client, AppError> {
-        let cfg = crate::settings::load_technitium(&self.conn, &self.secret_key)
+        let cfg = crate::settings::load_technitium(&self.conn, &self.secret_key, &self.cfg)
             .await
             .map_err(AppError::from)?;
         Ok(crate::technitium::Client::new(&cfg))
+    }
+
+    /// Returns the merged (DB, with config.yaml overlaid) LDAP/FreeIPA
+    /// settings. A read error is logged and treated the same as "LDAP not
+    /// configured" by callers that only check `.enabled()` --
+    /// `directory()`/`ipa_web_url()` below never fail outright for it.
+    pub async fn ldap_config(&self) -> Option<crate::config::LdapConfig> {
+        match crate::settings::load_ldap(&self.conn, &self.secret_key, &self.cfg).await {
+            Ok(cfg) => Some(cfg),
+            Err(e) => {
+                tracing::warn!(error = %e, "loading ldap settings failed");
+                None
+            }
+        }
+    }
+
+    /// Builds an LDAP directory client from the merged settings, fresh on
+    /// every call -- mirrors `dns_client()`/`unifi_writer()`, so editing
+    /// LDAP settings from the Settings UI takes effect immediately, no
+    /// restart required. `None` when LDAP isn't configured (or a test has
+    /// injected a fake via `for_test`).
+    pub async fn directory(&self) -> Option<Arc<dyn Directory>> {
+        if let Some(d) = &self.directory_override {
+            return Some(d.clone());
+        }
+        match self.ldap_config().await {
+            Some(cfg) if cfg.enabled() => Some(Arc::new(crate::directory::LdapDirectory::new(cfg)) as Arc<dyn Directory>),
+            _ => None,
+        }
+    }
+
+    /// The FreeIPA WebUI base URL from the merged LDAP settings, or "" if
+    /// unset/unconfigured.
+    pub async fn ipa_web_url(&self) -> String {
+        self.ldap_config().await.map(|c| c.web_url).unwrap_or_default()
     }
 
     /// The display name/email and admin-ness of the logged-in user, from
@@ -275,7 +320,7 @@ impl AppState {
     }
 
     pub async fn unifi_writer(&self, controller_id: u32) -> Result<crate::unifi::Api, AppError> {
-        let controllers = crate::settings::load_controllers(&self.conn, &self.secret_key)
+        let controllers = crate::settings::load_controllers(&self.conn, &self.secret_key, &self.cfg)
             .await
             .map_err(AppError::from)?;
         let ctrl = controllers

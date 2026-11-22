@@ -25,8 +25,6 @@ use crate::web::AppState;
 pub struct Authenticator {
     client: CoreClient,
     scopes: Vec<Scope>,
-    groups_claim: String,
-    admin_group: String,
 }
 
 impl Authenticator {
@@ -48,18 +46,13 @@ impl Authenticator {
         )
         .set_redirect_uri(RedirectUrl::new(cfg.redirect_url.clone()).context("parsing oidc.redirect_url")?);
 
-        let groups_claim = if cfg.groups_claim.is_empty() {
-            "groups".to_string()
-        } else {
-            cfg.groups_claim.clone()
-        };
         let scopes = if cfg.scopes.is_empty() {
             vec![Scope::new("openid".into()), Scope::new("profile".into()), Scope::new("email".into())]
         } else {
             cfg.scopes.iter().cloned().map(Scope::new).collect()
         };
 
-        Ok(Authenticator { client, scopes, groups_claim, admin_group: cfg.admin_group.clone() })
+        Ok(Authenticator { client, scopes })
     }
 }
 
@@ -141,9 +134,13 @@ pub async fn callback(
     let name = claims.name().and_then(|n| n.get(None)).map(|n| n.as_str().to_string()).unwrap_or_default();
     let subject = claims.subject().as_str().to_string();
 
+    let oidc_cfg = crate::settings::load_oidc(&st.conn, &st.secret_key, &st.cfg).await.unwrap_or_default();
+    let groups_claim = if oidc_cfg.groups_claim.is_empty() { "groups".to_string() } else { oidc_cfg.groups_claim };
+    let admin_group = oidc_cfg.admin_group;
+
     let raw_claims = decode_jwt_claims(&id_token_jwt_string(id_token)).unwrap_or_default();
-    let groups = extract_groups(&raw_claims, &auth.groups_claim);
-    let is_admin = auth.admin_group.is_empty() || groups.iter().any(|g| g == &auth.admin_group);
+    let groups = extract_groups(&raw_claims, &groups_claim);
+    let is_admin = admin_group.is_empty() || groups.iter().any(|g| g == &admin_group);
 
     let user = if !email.is_empty() {
         email

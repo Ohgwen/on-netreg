@@ -6,6 +6,7 @@
 //! are built from serialized Rust data rather than calling methods on it.
 
 use chrono::{DateTime, Local, Utc};
+use sea_orm::entity::prelude::*;
 use serde::Serialize;
 
 use crate::db::{self, device, device_alias, identity, identity_member, unifi_controller, unifi_network};
@@ -119,6 +120,9 @@ pub struct DeviceView {
     /// randomized "private" address), computed fresh on every render.
     pub private_mac: bool,
     pub effective_hostname: String,
+    /// The hostname and zone together, e.g. "printer.lan.example.com", so
+    /// templates can show the full name in one place next to its address.
+    pub fqdn: String,
     pub override_value: String,
     pub first_seen_display: Option<String>,
     pub last_seen_display: Option<String>,
@@ -126,11 +130,18 @@ pub struct DeviceView {
     pub uptime_display: Option<String>,
     pub rx_bytes_display: String,
     pub tx_bytes_display: String,
+    /// The matching FreeIPA host's FQDN and WebUI link, if any -- set by
+    /// the caller after looking one up by `fqdn`, since this struct alone
+    /// doesn't have DB/config access. Both blank when unmatched or
+    /// unconfigured.
+    pub ipa_host_fqdn: String,
+    pub ipa_host_url: String,
 }
 
 pub fn new_device_view(d: device::Model, identity_name: String) -> DeviceView {
     let private_mac = macaddr::is_private(&d.mac);
     let effective_hostname = d.effective_hostname().to_string();
+    let fqdn = crate::sync::fqdn(&effective_hostname, &d.zone);
     let override_value = d.override_value().to_string();
     let first_seen_display = fmt_dt(d.first_seen);
     let last_seen_display = fmt_dt(d.last_seen);
@@ -145,6 +156,7 @@ pub fn new_device_view(d: device::Model, identity_name: String) -> DeviceView {
         network: None,
         private_mac,
         effective_hostname,
+        fqdn,
         override_value,
         first_seen_display,
         last_seen_display,
@@ -152,7 +164,42 @@ pub fn new_device_view(d: device::Model, identity_name: String) -> DeviceView {
         uptime_display,
         rx_bytes_display,
         tx_bytes_display,
+        ipa_host_fqdn: String::new(),
+        ipa_host_url: String::new(),
     }
+}
+
+/// Looks up the FreeIPA host cached under `fqdn`, if any. Call sites that
+/// want to show/link a device's FreeIPA host use this to populate
+/// [`DeviceView::ipa_host_fqdn`]/[`DeviceView::ipa_host_url`].
+pub async fn lookup_ipa_host(conn: &DatabaseConnection, fqdn: &str) -> Option<crate::db::ipa_host::Model> {
+    if fqdn.is_empty() {
+        return None;
+    }
+    crate::db::ipa_host::Entity::find()
+        .filter(crate::db::ipa_host::Column::Fqdn.eq(fqdn))
+        .one(conn)
+        .await
+        .ok()
+        .flatten()
+}
+
+/// Builds the FreeIPA WebUI link for a host FQDN, or "" if `web_url` isn't
+/// configured.
+pub fn ipa_host_url(web_url: &str, fqdn: &str) -> String {
+    if web_url.is_empty() {
+        return String::new();
+    }
+    format!("{}/ipa/ui/#/e/host/details/{}", web_url.trim_end_matches('/'), fqdn)
+}
+
+/// Builds the FreeIPA WebUI link for a username, or "" if `web_url` isn't
+/// configured.
+pub fn ipa_user_url(web_url: &str, username: &str) -> String {
+    if web_url.is_empty() {
+        return String::new();
+    }
+    format!("{}/ipa/ui/#/e/user/details/{}", web_url.trim_end_matches('/'), username)
 }
 
 /// A plain Device/Identity with just `effective_hostname` precomputed, for
@@ -176,6 +223,10 @@ pub struct ControllerView {
     #[serde(flatten)]
     pub controller: unifi_controller::Model,
     pub networks: Vec<unifi_network::Model>,
+    /// Field labels config.yaml/env currently overrides on this controller
+    /// (only ever non-empty for the `"default"` controller -- see
+    /// `settings::controller_overrides`).
+    pub overrides: Vec<&'static str>,
 }
 
 /// A network with what the networks pages show alongside it.

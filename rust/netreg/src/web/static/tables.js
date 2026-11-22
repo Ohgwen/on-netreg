@@ -332,9 +332,11 @@
   }
 
   function initBulkBar() {
+    var form = document.getElementById("bulk-form");
     var table = document.getElementById("devices-table");
     var bar = document.getElementById("bulk-bar");
-    if (!table || !bar) return;
+    var idsInput = document.getElementById("bulk-ids-input");
+    if (!form || !table || !bar || !idsInput) return;
     var selectAll = document.getElementById("select-all");
     var countEl = document.getElementById("bulk-count");
 
@@ -342,10 +344,14 @@
       return Array.prototype.slice.call(table.querySelectorAll(".row-select"));
     }
 
+    function checkedIds() {
+      return rowChecks().filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+    }
+
     function refresh() {
-      var checked = rowChecks().filter(function (c) { return c.checked; });
-      bar.hidden = checked.length === 0;
-      if (countEl) countEl.textContent = checked.length + " selected";
+      var count = checkedIds().length;
+      bar.hidden = count === 0;
+      if (countEl) countEl.textContent = count + " selected";
     }
 
     if (selectAll) {
@@ -356,6 +362,14 @@
     }
     table.addEventListener("change", function (e) {
       if (e.target.classList.contains("row-select")) refresh();
+    });
+    // The server reads selected device ids from this one hidden field
+    // (a comma-separated list), not from the row checkboxes directly --
+    // they're unnamed so the browser never submits them itself. See
+    // `web::devices::csv_ids` for why a repeated `ids` field per
+    // checkbox doesn't work.
+    form.addEventListener("submit", function () {
+      idsInput.value = checkedIds().join(",");
     });
     refresh();
   }

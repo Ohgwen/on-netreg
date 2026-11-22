@@ -85,6 +85,12 @@ pub(crate) const DNS_VERIFY_TIMEOUT: Duration = Duration::from_secs(3);
 pub struct Engine {
     pub conn: DatabaseConnection,
     pub secret_key: [u8; 32],
+    /// The config.yaml/env-loaded config, kept around so every
+    /// `settings::load_*` call can overlay it onto the DB/UI-managed
+    /// values it loads fresh each cycle -- see `settings::overlay`. The
+    /// file itself is never re-read after startup; only the DB side of
+    /// each setting is reloaded live.
+    pub cfg: config::Config,
 
     /// Build clients from settings loaded fresh from the DB each cycle (so
     /// edits made in the webapp's Settings pages take effect on the next
@@ -112,6 +118,7 @@ impl Engine {
     pub fn new(
         conn: DatabaseConnection,
         secret_key: [u8; 32],
+        cfg: config::Config,
         new_unifi_client: NewUnifiClientFn,
         new_dns_client: NewDnsClientFn,
     ) -> Self {
@@ -119,6 +126,7 @@ impl Engine {
         Engine {
             conn,
             secret_key,
+            cfg,
             new_unifi_client,
             new_dns_client,
             is_alive_override: None,
@@ -146,7 +154,7 @@ impl Engine {
     pub async fn run(&self, mut shutdown: tokio::sync::watch::Receiver<bool>) {
         self.run_once_logged().await;
 
-        let interval = match settings::load_app(&self.conn).await {
+        let interval = match settings::load_app(&self.conn, &self.cfg).await {
             Ok(app) if app.poll_interval_secs > 0 => app.poll_interval(),
             _ => config::Config::default().unifi.poll_interval,
         };
@@ -184,13 +192,13 @@ impl Engine {
     pub async fn run_once(&self) -> Result<()> {
         let _guard = self.run_mutex.lock().await;
 
-        let app_settings = settings::load_app(&self.conn).await.context("loading app settings")?;
-        let dns_cfg = settings::load_technitium(&self.conn, &self.secret_key)
+        let app_settings = settings::load_app(&self.conn, &self.cfg).await.context("loading app settings")?;
+        let dns_cfg = settings::load_technitium(&self.conn, &self.secret_key, &self.cfg)
             .await
             .context("loading technitium settings")?;
         let dns = (self.new_dns_client)(&dns_cfg);
 
-        let controllers = settings::load_controllers(&self.conn, &self.secret_key)
+        let controllers = settings::load_controllers(&self.conn, &self.secret_key, &self.cfg)
             .await
             .context("loading unifi controllers")?;
         if controllers.is_empty() {
@@ -333,9 +341,13 @@ impl Engine {
 
         let mut devices = result.devices;
         for dev in devices.iter_mut() {
-            if let Some(outcome) = outcomes.get(&dev.mac) {
+            if let Some(outcome) = outcomes.get(&(dev.mac.clone(), "A".to_string())) {
                 dev.dns_record_synced = outcome.synced;
                 dev.last_sync_error = outcome.err_msg.clone();
+            }
+            if let Some(outcome) = outcomes.get(&(dev.mac.clone(), "AAAA".to_string())) {
+                dev.ipv6_dns_record_synced = outcome.synced;
+                dev.ipv6_last_sync_error = outcome.err_msg.clone();
             }
         }
 
@@ -367,7 +379,7 @@ impl Engine {
         dns: &dyn DnsClient,
         dns_cfg: &TechnitiumConfig,
         changes: &[registry::Change],
-    ) -> HashMap<String, ApplyOutcome> {
+    ) -> HashMap<(String, String), ApplyOutcome> {
         let mut outcomes = HashMap::with_capacity(changes.len());
 
         for change in changes {
@@ -376,7 +388,7 @@ impl Engine {
                     .add_record(&technitium::AddRecordRequest {
                         domain: super::fqdn(&change.hostname, &change.zone),
                         zone: change.zone.clone(),
-                        r#type: "A".to_string(),
+                        r#type: change.record_type.clone(),
                         ttl: dns_cfg.ttl,
                         ip_address: change.ip_address.clone(),
                         overwrite: true,
@@ -390,7 +402,7 @@ impl Engine {
                     .update_record(&technitium::UpdateRecordRequest {
                         domain: super::fqdn(&change.previous_hostname, &change.previous_zone),
                         zone: change.previous_zone.clone(),
-                        r#type: "A".to_string(),
+                        r#type: change.record_type.clone(),
                         ip_address: change.previous_ip_address.clone(),
                         new_domain: super::fqdn(&change.hostname, &change.zone),
                         new_ip_address: change.ip_address.clone(),
@@ -405,7 +417,7 @@ impl Engine {
                     .delete_record(&technitium::DeleteRecordRequest {
                         domain: super::fqdn(&change.previous_hostname, &change.previous_zone),
                         zone: change.previous_zone.clone(),
-                        r#type: "A".to_string(),
+                        r#type: change.record_type.clone(),
                         ip_address: change.previous_ip_address.clone(),
                         ..Default::default()
                     })
@@ -425,11 +437,11 @@ impl Engine {
                 if change.kind == registry::ChangeKind::Delete {
                     synced = true;
                 }
-                error!(mac = %change.mac, kind = ?change.kind, error = %err, "failed to apply DNS change");
+                error!(mac = %change.mac, kind = ?change.kind, record_type = %change.record_type, error = %err, "failed to apply DNS change");
             } else {
-                info!(mac = %change.mac, kind = ?change.kind, hostname = %change.hostname, zone = %change.zone, "applied DNS change");
+                info!(mac = %change.mac, kind = ?change.kind, record_type = %change.record_type, hostname = %change.hostname, zone = %change.zone, "applied DNS change");
             }
-            outcomes.insert(change.mac.clone(), ApplyOutcome { synced, err_msg: err_msg.clone() });
+            outcomes.insert((change.mac.clone(), change.record_type.clone()), ApplyOutcome { synced, err_msg: err_msg.clone() });
 
             let event = sync_event::ActiveModel {
                 mac: sea_orm::ActiveValue::Set(change.mac.clone()),
@@ -437,7 +449,7 @@ impl Engine {
                 success: sea_orm::ActiveValue::Set(apply_err.is_none()),
                 actor: sea_orm::ActiveValue::Set(db::SYSTEM_ACTOR.to_string()),
                 created_at: sea_orm::ActiveValue::Set(Utc::now()),
-                detail: sea_orm::ActiveValue::Set(err_msg),
+                detail: sea_orm::ActiveValue::Set(if change.record_type == "AAAA" && !err_msg.is_empty() { format!("AAAA: {err_msg}") } else { err_msg }),
                 ..Default::default()
             };
             if let Err(e) = event.insert(&self.conn).await {

@@ -32,10 +32,13 @@ impl Templates {
         page!(env, "dashboard");
         page!(env, "events");
         page!(env, "device");
+        page!(env, "user");
         page!(env, "register");
         page!(env, "settings_general");
         page!(env, "settings_controllers");
         page!(env, "settings_technitium");
+        page!(env, "settings_ldap");
+        page!(env, "settings_oauth");
         page!(env, "settings_zones");
         page!(env, "settings_identities");
         page!(env, "settings_networks");

@@ -38,7 +38,7 @@ async fn network_by_id(conn: &DatabaseConnection, id: u32) -> Result<unifi_netwo
 pub async fn network_views(st: &AppState, networks: Vec<unifi_network::Model>) -> Result<Vec<NetworkView>, AppError> {
     let controllers = unifi_controller::Entity::find().all(&st.conn).await?;
     let by_id: HashMap<u32, unifi_controller::Model> = controllers.into_iter().map(|c| (c.id, c)).collect();
-    let app_settings = crate::settings::load_app(&st.conn).await.map_err(AppError::Internal)?;
+    let app_settings = crate::settings::load_app(&st.conn, &st.cfg).await.map_err(AppError::Internal)?;
 
     let counts: Vec<(Option<u32>, i64)> = device::Entity::find()
         .select_only()
@@ -85,7 +85,7 @@ pub async fn networks_page(State(st): State<AppState>, Query(q): Query<FlashQuer
         network_views => views,
         zone_names => crate::web::settings::live_zone_names(&st).await,
         flash => q.flash,
-        user => user, is_admin => is_admin, ldap_enabled => st.directory.is_some(),
+        user => user, is_admin => is_admin, ldap_enabled => st.directory().await.is_some(),
     };
     Ok(Html(st.templates.render("settings_networks", ctx)?))
 }
@@ -281,7 +281,7 @@ pub async fn network_detail(State(st): State<AppState>, Path(id): Path<u32>, Que
         title => format!("Settings · Network {}", n.name),
         page => page,
         flash => q.get("flash").cloned().unwrap_or_default(),
-        user => user, is_admin => is_admin, ldap_enabled => st.directory.is_some(),
+        user => user, is_admin => is_admin, ldap_enabled => st.directory().await.is_some(),
     };
     Ok(Html(st.templates.render("settings_network", ctx)?))
 }

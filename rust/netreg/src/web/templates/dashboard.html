@@ -73,14 +73,14 @@
 <tr>
   <th class="no-sort no-export col-check"><input type="checkbox" id="select-all" aria-label="Select all devices"></th>
   {{ sort_th("hostname", "Hostname", ' data-key="hostname"') }}
+  {{ sort_th("ip", "IP", ' data-key="ip"') }}
+  <th data-key="ipv6" class="no-sort">IPv6</th>
   <th data-key="console" class="no-sort">Console</th>
   <th data-key="network" class="no-sort">Network</th>
-  {{ sort_th("zone", "Zone", ' data-key="zone"') }}
   <th data-key="conn" data-default-hidden="1" class="no-sort">Connection</th>
   <th data-key="lease" class="no-sort">Lease</th>
   {{ sort_th("owner", "Owner", (' data-key="owner"' ~ (' data-default-hidden="1"' if not ldap_enabled else ""))) }}
   {{ sort_th("mac", "MAC", ' data-key="mac"') }}
-  {{ sort_th("ip", "IP", ' data-key="ip"') }}
   {{ sort_th("lastseen", "Last seen", ' data-key="lastseen"') }}
   <th data-key="synced" class="no-sort">Synced</th>
   <th data-key="override" class="no-sort no-export">Override</th>
@@ -91,11 +91,12 @@
 <tbody>
 {% for d in devices %}
 <tr class="{% if d.excluded %}excluded{% endif %}{% if not d.dns_record_synced %} unsynced{% endif %}">
-  <td class="col-check"><input type="checkbox" class="row-select" name="ids" value="{{ d.id }}" aria-label="Select {{ d.effective_hostname }}"></td>
-  <td><a href="/devices/{{ d.id }}">{{ d.effective_hostname }}</a></td>
+  <td class="col-check"><input type="checkbox" class="row-select" value="{{ d.id }}" aria-label="Select {{ d.effective_hostname }}"></td>
+  <td><a href="/devices/{{ d.id }}" class="mono">{{ d.fqdn }}</a></td>
+  <td class="mono">{{ d.ip_address }}</td>
+  <td class="mono">{% if d.ipv6_address %}{{ d.ipv6_address }}{% else %}<span class="badge badge-muted">&mdash;</span>{% endif %}</td>
   <td>{% if d.controller_name %}{{ d.controller_name }}{% else %}<span class="badge badge-muted">&mdash;</span>{% endif %}</td>
   <td>{% if d.network %}<span{% if d.unifi_network_name and d.unifi_network_name != d.network.name %} title="UniFi reports {{ d.unifi_network_name }}"{% endif %}>{{ d.network.name }}</span>{% else %}<span class="badge badge-muted" title="{% if d.unifi_network_name %}UniFi reports {{ d.unifi_network_name }}; {% endif %}no known subnet contains this address">&mdash;</span>{% endif %}</td>
-  <td class="mono">{{ d.zone }}</td>
   <td>
     {% if d.essid %}<span title="Wi-Fi: {{ d.essid }} ({{ d.radio_proto }}){% if d.signal %}, {{ d.signal }} dBm{% endif %}">{{ d.essid }}{% if d.signal %} · {{ d.signal }} dBm{% endif %}</span>
     {% elif d.sw_port %}<span title="Wired, switch port {{ d.sw_port }}">port {{ d.sw_port }}</span>
@@ -108,9 +109,8 @@
     {% elif d.lease_estimated_expiry_display %}<span class="badge badge-muted" title="estimated from last seen + the network's configured DHCP lease time">DHCP · est. {{ d.lease_estimated_expiry_display }}</span>
     {% else %}<span class="badge badge-muted">DHCP</span>{% endif %}
   </td>
-  <td>{% if d.owner_username %}<a href="/?q={{ d.owner_username }}" title="{{ d.owner_email }}">{% if d.owner_name %}{{ d.owner_name }}{% else %}{{ d.owner_username }}{% endif %}</a>{% endif %}</td>
+  <td>{% if d.owner_username %}<a href="/users/{{ d.owner_username }}" title="{{ d.owner_email }}">{% if d.owner_name %}{{ d.owner_name }}{% else %}{{ d.owner_username }}{% endif %}</a>{% endif %}</td>
   <td class="mono">{{ d.mac }}</td>
-  <td class="mono">{{ d.ip_address }}</td>
   <td>{% if d.last_seen_display %}{{ d.last_seen_display }}{% else %}<span class="badge badge-muted" title="registered, not connected yet">never</span>{% endif %}</td>
   <td>
     {% if d.identity_name %}<span class="badge badge-muted" title="this MAC's own record is suppressed -- {{ d.identity_name }} speaks for it">part of {{ d.identity_name }}</span>
@@ -157,6 +157,7 @@
 </div>
 </div>
 <div class="bulk-bar" id="bulk-bar" hidden>
+  <input type="hidden" name="ids" id="bulk-ids-input">
   <span id="bulk-count"></span>
   <button type="submit" name="action" value="include">Include</button>
   <button type="submit" name="action" value="exclude">Exclude</button>

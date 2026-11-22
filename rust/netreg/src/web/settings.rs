@@ -12,7 +12,7 @@ use sea_orm::{ActiveValue::Set, QueryOrder};
 use serde::Deserialize;
 
 use crate::config;
-use crate::db::{app_settings, technitium_settings, unifi_controller, unifi_network, SyncEventAction};
+use crate::db::{app_settings, ldap_settings, technitium_settings, unifi_controller, unifi_network, SyncEventAction};
 use crate::web::devices::FlashQuery;
 use crate::web::redirect::with_flash;
 use crate::web::views::ControllerView;
@@ -39,8 +39,8 @@ pub async fn live_zone_names(st: &AppState) -> Vec<String> {
 
 // ---- General ----
 
-pub async fn load_app(conn: &DatabaseConnection) -> Result<app_settings::Model, AppError> {
-    Ok(crate::settings::load_app(conn).await?)
+pub async fn load_app(st: &AppState) -> Result<app_settings::Model, AppError> {
+    Ok(crate::settings::load_app(&st.conn, &st.cfg).await?)
 }
 
 /// Saves the AppSettings singleton and records the audit event.
@@ -58,15 +58,16 @@ pub async fn save_general_settings(st: &AppState, default_zone: &str, fallback_p
 }
 
 pub async fn general(State(st): State<AppState>, Query(q): Query<FlashQuery>, jar: PrivateCookieJar) -> Result<Html<String>, HtmlError> {
-    let app = load_app(&st.conn).await?;
+    let app = load_app(&st).await?;
     let (user, is_admin) = st.actor(&jar);
     let ctx = minijinja::context! {
         title => "Settings · General",
         app_settings => app,
+        app_overrides => crate::settings::app_overrides(&st.cfg),
         poll_interval_display => config::format_go_duration_secs(app.poll_interval_secs),
         zone_names => live_zone_names(&st).await,
         flash => q.flash,
-        user => user, is_admin => is_admin, ldap_enabled => st.directory.is_some(),
+        user => user, is_admin => is_admin, ldap_enabled => st.directory().await.is_some(),
     };
     Ok(Html(st.templates.render("settings_general", ctx)?))
 }
@@ -100,15 +101,19 @@ async fn controller_by_id(conn: &DatabaseConnection, id: u32) -> Result<unifi_co
 }
 
 pub async fn controllers(State(st): State<AppState>, Query(q): Query<FlashQuery>, jar: PrivateCookieJar) -> Result<Html<String>, HtmlError> {
-    let rows = unifi_controller::Entity::find().order_by_asc(unifi_controller::Column::Name).all(&st.conn).await?;
+    let rows = crate::settings::controllers_display(&st.conn, &st.cfg).await.map_err(AppError::Internal)?;
     let networks = unifi_network::Entity::find().order_by_asc(unifi_network::Column::Name).all(&st.conn).await?;
     let mut by_controller: std::collections::HashMap<u32, Vec<unifi_network::Model>> = std::collections::HashMap::new();
     for n in networks {
         by_controller.entry(n.controller_id).or_default().push(n);
     }
+    let default_overrides = crate::settings::controller_overrides(&st.cfg);
     let views: Vec<ControllerView> = rows
         .into_iter()
-        .map(|c| ControllerView { networks: by_controller.remove(&c.id).unwrap_or_default(), controller: c })
+        .map(|c| {
+            let overrides = if c.name == "default" { default_overrides.clone() } else { Vec::new() };
+            ControllerView { networks: by_controller.remove(&c.id).unwrap_or_default(), controller: c, overrides }
+        })
         .collect();
 
     let (user, is_admin) = st.actor(&jar);
@@ -117,7 +122,7 @@ pub async fn controllers(State(st): State<AppState>, Query(q): Query<FlashQuery>
         controller_views => views,
         zone_names => live_zone_names(&st).await,
         flash => q.flash,
-        user => user, is_admin => is_admin, ldap_enabled => st.directory.is_some(),
+        user => user, is_admin => is_admin, ldap_enabled => st.directory().await.is_some(),
     };
     Ok(Html(st.templates.render("settings_controllers", ctx)?))
 }
@@ -264,13 +269,14 @@ pub async fn set_network_zone(State(st): State<AppState>, Path(id): Path<u32>, j
 // ---- Technitium connection ----
 
 pub async fn technitium_page(State(st): State<AppState>, Query(q): Query<FlashQuery>, jar: PrivateCookieJar) -> Result<Html<String>, HtmlError> {
-    let row = technitium_settings::Entity::find_by_id(1u32).one(&st.conn).await?.unwrap_or_default();
+    let row = crate::settings::technitium_display(&st.conn, &st.cfg).await.map_err(AppError::Internal)?;
     let (user, is_admin) = st.actor(&jar);
     let ctx = minijinja::context! {
         title => "Settings · Technitium",
         tech_settings => row,
+        tech_overrides => crate::settings::technitium_overrides(&st.cfg),
         flash => q.flash,
-        user => user, is_admin => is_admin, ldap_enabled => st.directory.is_some(),
+        user => user, is_admin => is_admin, ldap_enabled => st.directory().await.is_some(),
     };
     Ok(Html(st.templates.render("settings_technitium", ctx)?))
 }
@@ -320,6 +326,186 @@ pub async fn test_technitium(State(st): State<AppState>) -> Response {
     Redirect::to(&with_flash("/settings/technitium", &flash)).into_response()
 }
 
+// ---- LDAP / FreeIPA ----
+
+pub async fn ldap_page(State(st): State<AppState>, Query(q): Query<FlashQuery>, jar: PrivateCookieJar) -> Result<Html<String>, HtmlError> {
+    let row = crate::settings::ldap_display(&st.conn, &st.cfg).await.map_err(AppError::Internal)?;
+    let (user, is_admin) = st.actor(&jar);
+    let ctx = minijinja::context! {
+        title => "Settings · LDAP/FreeIPA",
+        timeout_display => config::format_go_duration_secs(row.timeout_secs),
+        cache_sync_display => config::format_go_duration_secs(row.cache_sync_interval_secs),
+        ldap => row,
+        ldap_overrides => crate::settings::ldap_overrides(&st.cfg),
+        flash => q.flash,
+        user => user, is_admin => is_admin, ldap_enabled => st.directory().await.is_some(),
+    };
+    Ok(Html(st.templates.render("settings_ldap", ctx)?))
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct LdapForm {
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub bind_dn: String,
+    #[serde(default)]
+    pub bind_password: String,
+    #[serde(default)]
+    pub base_dn: String,
+    #[serde(default)]
+    pub start_tls: Option<String>,
+    #[serde(default)]
+    pub insecure_skip_verify: Option<String>,
+    #[serde(default)]
+    pub user_filter: String,
+    #[serde(default)]
+    pub username_attr: String,
+    #[serde(default)]
+    pub display_name_attr: String,
+    #[serde(default)]
+    pub mail_attr: String,
+    #[serde(default)]
+    pub timeout: String,
+    #[serde(default)]
+    pub phone_attr: String,
+    #[serde(default)]
+    pub mobile_attr: String,
+    #[serde(default)]
+    pub title_attr: String,
+    #[serde(default)]
+    pub department_attr: String,
+    #[serde(default)]
+    pub street_attr: String,
+    #[serde(default)]
+    pub city_attr: String,
+    #[serde(default)]
+    pub state_attr: String,
+    #[serde(default)]
+    pub postal_code_attr: String,
+    #[serde(default)]
+    pub manager_attr: String,
+    #[serde(default)]
+    pub memberof_attr: String,
+    #[serde(default)]
+    pub hosts_base_dn: String,
+    #[serde(default)]
+    pub host_object_class: String,
+    #[serde(default)]
+    pub host_fqdn_attr: String,
+    #[serde(default)]
+    pub host_macaddress_attr: String,
+    #[serde(default)]
+    pub host_description_attr: String,
+    #[serde(default)]
+    pub host_memberof_attr: String,
+    #[serde(default)]
+    pub web_url: String,
+    #[serde(default)]
+    pub cache_sync_interval: String,
+}
+
+pub async fn save_ldap(State(st): State<AppState>, jar: PrivateCookieJar, Form(form): Form<LdapForm>) -> Result<Response, HtmlError> {
+    let (actor, _) = st.actor(&jar);
+    let default_cfg = config::Config::default();
+    let timeout = config::parse_go_duration(&form.timeout)
+        .filter(|d| !d.is_zero())
+        .unwrap_or(default_cfg.ldap.timeout);
+    let cache_sync_interval = config::parse_go_duration(&form.cache_sync_interval)
+        .filter(|d| !d.is_zero())
+        .unwrap_or(default_cfg.ldap.cache_sync_interval);
+    let active = ldap_settings::ActiveModel {
+        url: Set(form.url),
+        bind_dn: Set(form.bind_dn),
+        base_dn: Set(form.base_dn),
+        start_tls: Set(form.start_tls.is_some()),
+        insecure_skip_verify: Set(form.insecure_skip_verify.is_some()),
+        user_filter: Set(form.user_filter),
+        username_attr: Set(form.username_attr),
+        display_name_attr: Set(form.display_name_attr),
+        mail_attr: Set(form.mail_attr),
+        timeout_secs: Set(timeout.as_secs() as i64),
+        phone_attr: Set(form.phone_attr),
+        mobile_attr: Set(form.mobile_attr),
+        title_attr: Set(form.title_attr),
+        department_attr: Set(form.department_attr),
+        street_attr: Set(form.street_attr),
+        city_attr: Set(form.city_attr),
+        state_attr: Set(form.state_attr),
+        postal_code_attr: Set(form.postal_code_attr),
+        manager_attr: Set(form.manager_attr),
+        memberof_attr: Set(form.memberof_attr),
+        hosts_base_dn: Set(form.hosts_base_dn),
+        host_object_class: Set(form.host_object_class),
+        host_fqdn_attr: Set(form.host_fqdn_attr),
+        host_macaddress_attr: Set(form.host_macaddress_attr),
+        host_description_attr: Set(form.host_description_attr),
+        host_memberof_attr: Set(form.host_memberof_attr),
+        web_url: Set(form.web_url),
+        cache_sync_interval_secs: Set(cache_sync_interval.as_secs() as i64),
+        ..Default::default()
+    };
+    let plain = if form.bind_password.is_empty() { None } else { Some(form.bind_password.as_str()) };
+    crate::settings::save_ldap(&st.conn, &st.secret_key, active, plain).await.map_err(AppError::Internal)?;
+    st.log_audit("", &actor, SyncEventAction::SettingsChange, "updated ldap/freeipa settings", true).await;
+    Ok(Redirect::to(&with_flash("/settings/ldap", "Saved.")).into_response())
+}
+
+// ---- OAuth / OIDC ----
+
+pub async fn oauth_page(State(st): State<AppState>, Query(q): Query<FlashQuery>, jar: PrivateCookieJar) -> Result<Html<String>, HtmlError> {
+    let row = crate::settings::oidc_display(&st.conn, &st.cfg).await.map_err(AppError::Internal)?;
+    let (user, is_admin) = st.actor(&jar);
+    let ctx = minijinja::context! {
+        title => "Settings · OAuth/OIDC",
+        oidc => row,
+        oidc_overrides => crate::settings::oidc_overrides(&st.cfg),
+        auth_enabled => st.auth_enabled,
+        flash => q.flash,
+        user => user, is_admin => is_admin, ldap_enabled => st.directory().await.is_some(),
+    };
+    Ok(Html(st.templates.render("settings_oauth", ctx)?))
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct OauthForm {
+    #[serde(default)]
+    pub issuer_url: String,
+    #[serde(default)]
+    pub client_id: String,
+    #[serde(default)]
+    pub client_secret: String,
+    #[serde(default)]
+    pub redirect_url: String,
+    #[serde(default)]
+    pub scopes: String,
+    #[serde(default)]
+    pub groups_claim: String,
+    #[serde(default)]
+    pub admin_group: String,
+}
+
+pub async fn save_oauth(State(st): State<AppState>, jar: PrivateCookieJar, Form(form): Form<OauthForm>) -> Result<Response, HtmlError> {
+    let (actor, _) = st.actor(&jar);
+    let scopes: Vec<String> = form.scopes.split(|c: char| c == ',' || c.is_whitespace()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect();
+    let plain_secret = if form.client_secret.is_empty() { None } else { Some(form.client_secret.as_str()) };
+    crate::settings::save_oidc(
+        &st.conn,
+        &st.secret_key,
+        &form.issuer_url,
+        &form.client_id,
+        plain_secret,
+        &form.redirect_url,
+        &scopes,
+        &form.groups_claim,
+        &form.admin_group,
+    )
+    .await
+    .map_err(AppError::Internal)?;
+    st.log_audit("", &actor, SyncEventAction::SettingsChange, "updated oauth/oidc settings", true).await;
+    Ok(Redirect::to(&with_flash("/settings/oauth", "Saved. Connection changes (issuer, client, redirect, scopes) take effect after a restart.")).into_response())
+}
+
 // ---- Zones ----
 
 pub async fn zones_page(State(st): State<AppState>, Query(q): Query<FlashQuery>, jar: PrivateCookieJar) -> Result<Html<String>, HtmlError> {
@@ -346,7 +532,7 @@ pub async fn zones_page(State(st): State<AppState>, Query(q): Query<FlashQuery>,
         title => "Settings · Zones",
         zones => zones,
         flash => flash,
-        user => user, is_admin => is_admin, ldap_enabled => st.directory.is_some(),
+        user => user, is_admin => is_admin, ldap_enabled => st.directory().await.is_some(),
     };
     Ok(Html(st.templates.render("settings_zones", ctx)?))
 }

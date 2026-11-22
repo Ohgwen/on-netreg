@@ -40,7 +40,7 @@ impl Engine {
         let _guard = self.run_mutex.lock().await;
         let mut report = PtrReport::default();
 
-        let dns_cfg = settings::load_technitium(&self.conn, &self.secret_key)
+        let dns_cfg = settings::load_technitium(&self.conn, &self.secret_key, &self.cfg)
             .await
             .context("loading technitium settings")?;
         let dns = (self.new_dns_client)(&dns_cfg);

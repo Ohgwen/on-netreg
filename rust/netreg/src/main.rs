@@ -2,6 +2,7 @@ mod apikeys;
 mod config;
 mod db;
 mod directory;
+mod freeipa;
 mod macaddr;
 mod netcheck;
 mod registry;
@@ -42,8 +43,6 @@ async fn main() {
 
     let args = Args::parse();
     if args.disable_auth {
-        // Applied before Load so it also short-circuits validation's
-        // requirement for oidc.issuer_url/client_id.
         std::env::set_var("NETREG_SERVER_AUTH_ENABLED", "false");
     }
 
@@ -65,15 +64,17 @@ async fn run(config_path: Option<String>) -> anyhow::Result<()> {
     settings::seed_from_config(&conn, &secret_key, &cfg).await?;
 
     let authenticator = if cfg.server.auth_enabled {
-        Some(web::Authenticator::new(&cfg.oidc).await?)
+        // The OIDC connection fields are DB+config-overlaid, like every
+        // other connection (see `settings::load_oidc`), but building the
+        // actual client still only happens here at startup -- it bakes in
+        // an expensive provider-discovery call, so an edit from the
+        // Settings UI only takes effect after a restart.
+        let oidc_cfg = settings::load_oidc(&conn, &secret_key, &cfg).await?;
+        if oidc_cfg.issuer_url.is_empty() || oidc_cfg.client_id.is_empty() {
+            anyhow::bail!("server.auth_enabled is true but OIDC isn't configured -- set oidc.issuer_url/client_id in config.yaml or under Settings > OAuth/OIDC, or set server.auth_enabled: false");
+        }
+        Some(web::Authenticator::new(&oidc_cfg).await?)
     } else {
-        None
-    };
-
-    let directory: Option<Arc<dyn directory::Directory>> = if cfg.ldap.enabled() {
-        Some(Arc::new(directory::LdapDirectory::new(cfg.ldap.clone())))
-    } else {
-        tracing::info!("ldap.url not set; assigning devices to users is disabled");
         None
     };
 
@@ -81,7 +82,7 @@ async fn run(config_path: Option<String>) -> anyhow::Result<()> {
         Ok(Arc::new(unifi::Api::new(c)?))
     });
     let new_dns_client: sync::NewDnsClientFn = Box::new(|c: &config::TechnitiumConfig| -> Arc<dyn sync::DnsClient> { Arc::new(technitium::Client::new(c)) });
-    let engine = Arc::new(sync::Engine::new(conn.clone(), secret_key, new_unifi_client, new_dns_client));
+    let engine = Arc::new(sync::Engine::new(conn.clone(), secret_key, cfg.clone(), new_unifi_client, new_dns_client));
 
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
     let engine_task = {
@@ -89,7 +90,20 @@ async fn run(config_path: Option<String>) -> anyhow::Result<()> {
         tokio::spawn(async move { engine.run(shutdown_rx).await })
     };
 
-    let state = web::AppState::new(conn, &cfg, engine, directory, authenticator);
+    // Unlike at startup previously, this runs unconditionally: LDAP/FreeIPA
+    // can now be turned on purely from the Settings UI with no config.yaml
+    // entry at all, and `freeipa::sync_once` already no-ops cleanly when
+    // the DB+config-merged settings aren't `.enabled()`.
+    let freeipa_task = {
+        let conn = conn.clone();
+        let cfg = cfg.clone();
+        let mut shutdown_rx = shutdown_tx.subscribe();
+        tokio::spawn(async move {
+            run_freeipa_sync_loop(conn, secret_key, cfg, &mut shutdown_rx).await;
+        })
+    };
+
+    let state = web::AppState::new(conn, &cfg, engine, authenticator);
 
     let app = build_router(state);
 
@@ -115,7 +129,51 @@ async fn run(config_path: Option<String>) -> anyhow::Result<()> {
 
     let _ = shutdown_tx.send(true);
     engine_task.await.ok();
+    freeipa_task.await.ok();
     Ok(())
+}
+
+/// Refreshes the FreeIPA user/host profile cache (`freeipa::sync_once`)
+/// once immediately and then on every tick, until `shutdown` fires -- the
+/// same run-then-tick shape as `sync::Engine::run`, but much simpler since
+/// there's no kick/coalesce requirement (nothing needs to force an
+/// immediate refresh). Settings (including whether LDAP is even enabled,
+/// and the sync interval itself) are reloaded fresh every tick via
+/// `settings::load_ldap`, the same DB+config-overlay path the web layer's
+/// `AppState::directory()` uses, so editing them from the Settings UI
+/// takes effect without a restart.
+async fn run_freeipa_sync_loop(conn: sea_orm::DatabaseConnection, secret_key: [u8; 32], cfg: config::Config, shutdown: &mut tokio::sync::watch::Receiver<bool>) {
+    let sync_once = || async {
+        match settings::load_ldap(&conn, &secret_key, &cfg).await {
+            Ok(ldap_cfg) => {
+                if let Err(e) = freeipa::sync_once(&conn, &ldap_cfg).await {
+                    tracing::error!(error = ?e, "freeipa cache sync failed");
+                }
+            }
+            Err(e) => tracing::error!(error = ?e, "loading ldap settings for freeipa cache sync failed"),
+        }
+    };
+    sync_once().await;
+
+    // The sync interval itself can change at runtime (it's part of the
+    // DB+config-merged LdapConfig), but `tokio::time::interval` is fixed
+    // once created -- recreate it after every tick instead of trying to
+    // mutate its period, so a changed interval takes effect within one
+    // cycle.
+    loop {
+        let interval = match settings::load_ldap(&conn, &secret_key, &cfg).await {
+            Ok(ldap_cfg) if !ldap_cfg.cache_sync_interval.is_zero() => ldap_cfg.cache_sync_interval,
+            _ => std::time::Duration::from_secs(3600),
+        };
+        tokio::select! {
+            _ = shutdown.changed() => {
+                if *shutdown.borrow() { return; }
+            }
+            _ = tokio::time::sleep(interval) => {
+                sync_once().await;
+            }
+        }
+    }
 }
 
 fn build_router(state: web::AppState) -> Router {
@@ -139,6 +197,7 @@ fn build_router(state: web::AppState) -> Router {
         .route("/devices/:id/aliases/:alias_id/delete", post(web::aliases::delete_alias))
         .route("/register", get(web::register::register_form).post(web::register::register_submit))
         .route("/users/search", get(web::register::user_search))
+        .route("/users/:username", get(web::users::user_detail))
         .route("/devices/:id/owner", post(web::register::set_owner));
 
     dashboard = dashboard.layer(axum::middleware::from_fn_with_state(state.clone(), require_session));
@@ -159,6 +218,8 @@ fn build_router(state: web::AppState) -> Router {
         .route("/settings/networks/:id/records/delete", post(web::networks::delete_network_record))
         .route("/settings/technitium", get(web::settings::technitium_page).post(web::settings::save_technitium))
         .route("/settings/technitium/test", post(web::settings::test_technitium))
+        .route("/settings/ldap", get(web::settings::ldap_page).post(web::settings::save_ldap))
+        .route("/settings/oauth", get(web::settings::oauth_page).post(web::settings::save_oauth))
         .route("/settings/zones", get(web::settings::zones_page))
         .route("/settings/zones/create", post(web::settings::create_zone))
         .route("/settings/identities", get(web::identities::identities).post(web::identities::add_identity))

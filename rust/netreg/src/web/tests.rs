@@ -348,7 +348,21 @@ async fn pages_render() {
     .unwrap();
 
     let router = crate::build_router(st);
-    let cases: &[(&str, &str)] = &[("/", "alice a"), ("/register", "assign to user"), ("/devices/1", "not connected yet"), ("/users/search?q=al", "[]")];
+    let cases: &[(&str, &str)] = &[
+        ("/", "alice a"),
+        ("/register", "assign to user"),
+        ("/devices/1", "not connected yet"),
+        ("/users/search?q=al", "[]"),
+        ("/users/alice", "alice a"),
+        ("/settings/", "default dns zone"),
+        ("/settings/controllers", "add a controller"),
+        ("/settings/technitium", "verification dns server"),
+        ("/settings/ldap", "freeipa webui base url"),
+        ("/settings/oauth", "redirect url"),
+        ("/settings/zones", "settings"),
+        ("/settings/identities", "settings"),
+        ("/settings/api-keys", "settings"),
+    ];
     for (path, want) in cases {
         let req = axum::http::Request::builder().uri(*path).body(axum::body::Body::empty()).unwrap();
         let resp = router.clone().oneshot(req).await.unwrap();

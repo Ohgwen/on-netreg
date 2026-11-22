@@ -24,6 +24,9 @@ pub enum ChangeKind {
 pub struct Change {
     pub kind: ChangeKind,
     pub mac: String,
+    /// "A" or "AAAA". Always set explicitly by every constructor in this
+    /// module -- never left to `Change::default()`'s empty string.
+    pub record_type: String,
 
     /// The desired new values (Create, Update).
     pub hostname: String,
@@ -140,6 +143,9 @@ pub fn reconcile(
                 if has_ip {
                     dev.ip_address = client.ip.clone();
                 }
+                if has_valid_ipv6(&client.ipv6) {
+                    dev.ipv6_address = client.ipv6.clone();
+                }
                 dev.unifi_name = unifi_display_name(&client);
                 dev.unifi_network_name = client.network.clone();
                 apply_connection_details(&mut dev, &client);
@@ -201,24 +207,42 @@ pub fn reconcile(
             };
             apply_connection_details(&mut dev, &client);
             apply_address_mode(&mut dev, &client);
-            // A client with no valid IP yet (still negotiating DHCP, or
-            // disconnected) is tracked for visibility but never gets a DNS
-            // record until it actually has an address. Identity members
-            // are tracked (including their IP) exactly like any other
+            // A client with no valid address yet (still negotiating DHCP,
+            // or disconnected) is tracked for visibility but never gets a
+            // DNS record until it actually has one. Identity members are
+            // tracked (including their addresses) exactly like any other
             // device, but never get their own DNS record -- another MAC
             // speaks for them.
+            let has_ipv6 = has_valid_ipv6(&client.ipv6);
             if has_ip {
                 dev.ip_address = client.ip.clone();
             }
-            if has_ip && !skip_dns.contains(&client.mac) && !private {
-                result.changes.push(Change {
-                    kind: ChangeKind::Create,
-                    mac: client.mac.clone(),
-                    hostname: hostname.clone(),
-                    ip_address: client.ip.clone(),
-                    zone: zone.clone(),
-                    ..Default::default()
-                });
+            if has_ipv6 {
+                dev.ipv6_address = client.ipv6.clone();
+            }
+            if !skip_dns.contains(&client.mac) && !private {
+                if has_ip {
+                    result.changes.push(Change {
+                        kind: ChangeKind::Create,
+                        mac: client.mac.clone(),
+                        record_type: "A".to_string(),
+                        hostname: hostname.clone(),
+                        ip_address: client.ip.clone(),
+                        zone: zone.clone(),
+                        ..Default::default()
+                    });
+                }
+                if has_ipv6 {
+                    result.changes.push(Change {
+                        kind: ChangeKind::Create,
+                        mac: client.mac.clone(),
+                        record_type: "AAAA".to_string(),
+                        hostname: hostname.clone(),
+                        ip_address: client.ipv6.clone(),
+                        zone: zone.clone(),
+                        ..Default::default()
+                    });
+                }
             }
             result.devices.push(dev);
             continue;
@@ -226,28 +250,19 @@ pub fn reconcile(
 
         let mut dev = existing_device.unwrap();
         dev.controller_id = controller_id;
-        let has_record = dev.dns_record_synced;
+        let has_ipv6 = has_valid_ipv6(&client.ipv6);
 
-        if !has_ip {
-            // The device no longer has a usable address (disconnected, or
-            // mid-DHCP-renewal): take the record down rather than leave a
-            // stale A record pointing at its last known IP. Nothing to do
-            // if there's no confirmed record to remove.
-            if has_record {
-                result.changes.push(Change {
-                    kind: ChangeKind::Delete,
-                    mac: client.mac.clone(),
-                    previous_hostname: dev.hostname.clone(),
-                    previous_ip_address: dev.ip_address.clone(),
-                    previous_zone: dev.zone.clone(),
-                    ..Default::default()
-                });
-            }
-        } else {
-            result
-                .changes
-                .extend(record_changes(&dev, &hostname, &client.ip, &zone));
-        }
+        // The device no longer having a usable address (disconnected, or
+        // mid-DHCP-renewal) takes its record down rather than leaving a
+        // stale A/AAAA record pointing at its last known address. A and
+        // AAAA are reconciled independently -- losing one doesn't affect
+        // the other.
+        result.changes.extend(address_changes(
+            "A", dev.dns_record_synced, &dev.hostname, &dev.ip_address, &dev.zone, &dev.mac, has_ip, &hostname, &client.ip, &zone,
+        ));
+        result.changes.extend(address_changes(
+            "AAAA", dev.ipv6_dns_record_synced, &dev.hostname, &dev.ipv6_address, &dev.zone, &dev.mac, has_ipv6, &hostname, &client.ipv6, &zone,
+        ));
 
         dev.hostname = hostname.clone();
         dev.zone = zone.clone();
@@ -259,10 +274,14 @@ pub fn reconcile(
         apply_address_mode(&mut dev, &client);
         dev.lease_estimated_expiry = estimate_lease_expiry(now, client.is_fixed_ip, info.lease_seconds);
         // Once a record is taken down for having no valid address, don't
-        // keep showing the stale IP as if it were still current.
+        // keep showing the stale address as if it were still current.
         dev.ip_address = String::new();
         if has_ip {
             dev.ip_address = client.ip.clone();
+        }
+        dev.ipv6_address = String::new();
+        if has_ipv6 {
+            dev.ipv6_address = client.ipv6.clone();
         }
         dev.last_seen = now;
         // A device registered before it ever connected has no first_seen
@@ -304,12 +323,25 @@ pub fn reconcile(
             result.changes.push(Change {
                 kind: ChangeKind::Delete,
                 mac: dev.mac.clone(),
+                record_type: "A".to_string(),
                 previous_hostname: dev.hostname.clone(),
                 previous_ip_address: dev.ip_address.clone(),
                 previous_zone: dev.zone.clone(),
                 ..Default::default()
             });
             dev.dns_record_synced = false;
+            if dev.ipv6_dns_record_synced {
+                result.changes.push(Change {
+                    kind: ChangeKind::Delete,
+                    mac: dev.mac.clone(),
+                    record_type: "AAAA".to_string(),
+                    previous_hostname: dev.hostname.clone(),
+                    previous_ip_address: dev.ipv6_address.clone(),
+                    previous_zone: dev.zone.clone(),
+                    ..Default::default()
+                });
+                dev.ipv6_dns_record_synced = false;
+            }
         }
         result.devices.push(dev);
     }
@@ -317,17 +349,36 @@ pub fn reconcile(
     result
 }
 
-/// Computes the [`Change`](s) needed to bring `dev`'s published DNS record
+/// Computes the [`Change`](s) needed to bring a device's published A record
 /// in line with the given desired hostname/ip/zone (a zone move needs a
 /// delete-then-create pair; everything else is at most one Create/Update),
-/// or none if it already matches. Callers are responsible for deciding
-/// `dev` has a valid address to publish in the first place -- this never
-/// produces a delete-for-no-address change.
+/// or none if it already matches. The caller is responsible for deciding
+/// the device has a valid address to publish in the first place -- this
+/// never produces a delete-for-no-address change; see [`address_changes`]
+/// for that.
 fn record_changes(dev: &Device, hostname: &str, ip: &str, zone: &str) -> Vec<Change> {
-    let has_record = dev.dns_record_synced;
-    let zone_changed = !dev.zone.is_empty() && dev.zone != zone;
-    let hostname_changed = dev.hostname != hostname;
-    let ip_changed = dev.ip_address != ip;
+    record_changes_for("A", dev.dns_record_synced, &dev.hostname, &dev.ip_address, &dev.zone, &dev.mac, hostname, ip, zone)
+}
+
+/// Same computation as [`record_changes`], generalized over record type (A
+/// or AAAA) and the previous hostname/ip/zone a record was published
+/// under, so the same create/zone-move/update logic serves both the IPv4
+/// and IPv6 address families.
+#[allow(clippy::too_many_arguments)]
+fn record_changes_for(
+    record_type: &str,
+    has_record: bool,
+    prev_hostname: &str,
+    prev_ip: &str,
+    prev_zone: &str,
+    mac: &str,
+    hostname: &str,
+    ip: &str,
+    zone: &str,
+) -> Vec<Change> {
+    let zone_changed = !prev_zone.is_empty() && prev_zone != zone;
+    let hostname_changed = prev_hostname != hostname;
+    let ip_changed = prev_ip != ip;
 
     if !has_record {
         // No confirmed record currently exists (never created, or taken
@@ -335,7 +386,8 @@ fn record_changes(dev: &Device, hostname: &str, ip: &str, zone: &str) -> Vec<Cha
         // record that isn't there.
         vec![Change {
             kind: ChangeKind::Create,
-            mac: dev.mac.clone(),
+            mac: mac.to_string(),
+            record_type: record_type.to_string(),
             hostname: hostname.to_string(),
             ip_address: ip.to_string(),
             zone: zone.to_string(),
@@ -348,15 +400,17 @@ fn record_changes(dev: &Device, hostname: &str, ip: &str, zone: &str) -> Vec<Cha
         vec![
             Change {
                 kind: ChangeKind::Delete,
-                mac: dev.mac.clone(),
-                previous_hostname: dev.hostname.clone(),
-                previous_ip_address: dev.ip_address.clone(),
-                previous_zone: dev.zone.clone(),
+                mac: mac.to_string(),
+                record_type: record_type.to_string(),
+                previous_hostname: prev_hostname.to_string(),
+                previous_ip_address: prev_ip.to_string(),
+                previous_zone: prev_zone.to_string(),
                 ..Default::default()
             },
             Change {
                 kind: ChangeKind::Create,
-                mac: dev.mac.clone(),
+                mac: mac.to_string(),
+                record_type: record_type.to_string(),
                 hostname: hostname.to_string(),
                 ip_address: ip.to_string(),
                 zone: zone.to_string(),
@@ -366,17 +420,54 @@ fn record_changes(dev: &Device, hostname: &str, ip: &str, zone: &str) -> Vec<Cha
     } else if hostname_changed || ip_changed {
         vec![Change {
             kind: ChangeKind::Update,
-            mac: dev.mac.clone(),
+            mac: mac.to_string(),
+            record_type: record_type.to_string(),
             hostname: hostname.to_string(),
             ip_address: ip.to_string(),
             zone: zone.to_string(),
-            previous_hostname: dev.hostname.clone(),
-            previous_ip_address: dev.ip_address.clone(),
-            previous_zone: dev.zone.clone(),
+            previous_hostname: prev_hostname.to_string(),
+            previous_ip_address: prev_ip.to_string(),
+            previous_zone: prev_zone.to_string(),
         }]
     } else {
         vec![]
     }
+}
+
+/// Computes the [`Change`](s) needed for one address family (A or AAAA),
+/// including taking the record down if the device no longer has a valid
+/// address of that family -- the counterpart to [`record_changes_for`],
+/// which assumes a valid new address. `has_record`/`prev_*` describe the
+/// record as last known; `has_valid_new`/the trailing hostname/ip/zone
+/// describe the desired state this cycle.
+#[allow(clippy::too_many_arguments)]
+fn address_changes(
+    record_type: &str,
+    has_record: bool,
+    prev_hostname: &str,
+    prev_ip: &str,
+    prev_zone: &str,
+    mac: &str,
+    has_valid_new: bool,
+    hostname: &str,
+    ip: &str,
+    zone: &str,
+) -> Vec<Change> {
+    if !has_valid_new {
+        if has_record {
+            return vec![Change {
+                kind: ChangeKind::Delete,
+                mac: mac.to_string(),
+                record_type: record_type.to_string(),
+                previous_hostname: prev_hostname.to_string(),
+                previous_ip_address: prev_ip.to_string(),
+                previous_zone: prev_zone.to_string(),
+                ..Default::default()
+            }];
+        }
+        return vec![];
+    }
+    record_changes_for(record_type, has_record, prev_hostname, prev_ip, prev_zone, mac, hostname, ip, zone)
 }
 
 /// Mirrors UniFi's fixed-IP setting onto a non-static device: a client with
@@ -410,6 +501,20 @@ pub fn has_valid_ip(ip: &str) -> bool {
         return false;
     }
     matches!(ip.parse::<IpAddr>(), Ok(IpAddr::V4(_)))
+}
+
+/// The AAAA counterpart to [`has_valid_ip`]: a non-empty, parseable,
+/// non-loopback, non-link-local IPv6 address. Link-local (fe80::/10)
+/// addresses are excluded since they're only valid on their local segment
+/// and aren't meaningful as a published DNS address.
+pub fn has_valid_ipv6(ip: &str) -> bool {
+    if ip.is_empty() {
+        return false;
+    }
+    match ip.parse::<IpAddr>() {
+        Ok(IpAddr::V6(v6)) => !v6.is_loopback() && !v6.is_unicast_link_local(),
+        _ => false,
+    }
 }
 
 fn should_remove(dev: &Device, now: DateTime<Utc>, cfg: &DnsConfig) -> bool {
@@ -925,6 +1030,112 @@ mod tests {
         for (ip, want) in cases {
             assert_eq!(has_valid_ip(ip), *want, "has_valid_ip({ip:?})");
         }
+    }
+
+    #[test]
+    fn has_valid_ipv6_cases() {
+        let cases: &[(&str, bool)] = &[
+            ("2001:db8::1", true),
+            ("::1", false),
+            ("fe80::1", false),
+            ("192.168.1.1", false),
+            ("", false),
+            ("not-an-ip", false),
+        ];
+        for (ip, want) in cases {
+            assert_eq!(has_valid_ipv6(ip), *want, "has_valid_ipv6({ip:?})");
+        }
+    }
+
+    #[test]
+    fn creates_aaaa_alongside_a_for_new_device() {
+        let now = Utc::now();
+        let mut client = make_client("10:bb:cc:dd:ee:01", "Laptop", "");
+        client.ipv6 = "2001:db8::1".to_string();
+
+        let result = reconcile(now, 1, &[], &[client], &test_dns_config(), fixed_zone(TEST_ZONE), &no_skip());
+
+        assert_eq!(result.changes.len(), 2);
+        assert!(result.changes.iter().any(|c| c.record_type == "A" && c.kind == ChangeKind::Create));
+        assert!(result.changes.iter().any(|c| c.record_type == "AAAA" && c.kind == ChangeKind::Create && c.ip_address == "2001:db8::1"));
+        assert_eq!(result.devices[0].ipv6_address, "2001:db8::1");
+    }
+
+    #[test]
+    fn ipv6_change_independent_of_ipv4() {
+        let now = Utc::now();
+        let existing = Device {
+            mac: "10:bb:cc:dd:ee:01".into(),
+            hostname: "laptop".into(),
+            zone: TEST_ZONE.into(),
+            ip_address: "192.168.1.100".into(),
+            dns_record_synced: true,
+            ipv6_address: "2001:db8::1".into(),
+            ipv6_dns_record_synced: true,
+            last_seen: now - chrono::Duration::minutes(1),
+            ..Default::default()
+        };
+        // IPv4 stays the same; IPv6 disappears.
+        let client = make_client("10:bb:cc:dd:ee:01", "Laptop", "");
+
+        let result = reconcile(now, 1, &[existing], &[client], &test_dns_config(), fixed_zone(TEST_ZONE), &no_skip());
+
+        assert_eq!(result.changes.len(), 1);
+        assert_eq!(result.changes[0].record_type, "AAAA");
+        assert_eq!(result.changes[0].kind, ChangeKind::Delete);
+        assert_eq!(result.changes[0].previous_ip_address, "2001:db8::1");
+        assert_eq!(result.devices[0].ipv6_address, "");
+        // IPv4 untouched.
+        assert_eq!(result.devices[0].ip_address, "192.168.1.100");
+    }
+
+    #[test]
+    fn ipv6_update_on_change() {
+        let now = Utc::now();
+        let existing = Device {
+            mac: "10:bb:cc:dd:ee:01".into(),
+            hostname: "laptop".into(),
+            zone: TEST_ZONE.into(),
+            ip_address: "192.168.1.100".into(),
+            dns_record_synced: true,
+            ipv6_address: "2001:db8::1".into(),
+            ipv6_dns_record_synced: true,
+            last_seen: now - chrono::Duration::minutes(1),
+            ..Default::default()
+        };
+        let mut client = make_client("10:bb:cc:dd:ee:01", "Laptop", "");
+        client.ipv6 = "2001:db8::2".to_string();
+
+        let result = reconcile(now, 1, &[existing], &[client], &test_dns_config(), fixed_zone(TEST_ZONE), &no_skip());
+
+        assert_eq!(result.changes.len(), 1);
+        assert_eq!(result.changes[0].record_type, "AAAA");
+        assert_eq!(result.changes[0].kind, ChangeKind::Update);
+        assert_eq!(result.changes[0].ip_address, "2001:db8::2");
+        assert_eq!(result.changes[0].previous_ip_address, "2001:db8::1");
+    }
+
+    #[test]
+    fn absence_removal_also_takes_down_aaaa() {
+        let now = Utc::now();
+        let cfg = DnsConfig { fallback_pattern: "{vendor}-{macsuffix}".into(), remove_after_absence_days: 7 };
+        let existing = Device {
+            mac: "10:bb:cc:dd:ee:01".into(),
+            hostname: "laptop".into(),
+            zone: TEST_ZONE.into(),
+            dns_record_synced: true,
+            ipv6_address: "2001:db8::1".into(),
+            ipv6_dns_record_synced: true,
+            last_seen: now - chrono::Duration::days(10),
+            ..Default::default()
+        };
+
+        let result = reconcile(now, 1, &[existing], &[], &cfg, fixed_zone(TEST_ZONE), &no_skip());
+
+        assert_eq!(result.changes.len(), 2);
+        assert!(result.changes.iter().any(|c| c.record_type == "A" && c.kind == ChangeKind::Delete));
+        assert!(result.changes.iter().any(|c| c.record_type == "AAAA" && c.kind == ChangeKind::Delete));
+        assert!(!result.devices[0].ipv6_dns_record_synced);
     }
 
     #[test]

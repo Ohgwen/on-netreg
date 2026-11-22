@@ -45,6 +45,25 @@ pub async fn device_records(st: &AppState, dev: &device::Model, aliases: &[Alias
         }
     }
 
+    let expected_ipv6 = if publishes && dev.ipv6_dns_record_synced { dev.ipv6_address.clone() } else { String::new() };
+    lookup(&dns, &name, &dev.zone, "AAAA", "address", &expected_ipv6, &mut out)
+        .await
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("looking up {name}: {e}")))?;
+
+    if registry::has_valid_ipv6(&dev.ipv6_address) {
+        if let Ok(reverse) = technitium::reverse_name(&dev.ipv6_address) {
+            let expected = if !expected_ipv6.is_empty() { name.clone() } else { String::new() };
+            let before = out.len();
+            lookup(&dns, &reverse, "", "PTR", "reverse", "", &mut out)
+                .await
+                .map_err(|e| AppError::Internal(anyhow::anyhow!("looking up {reverse}: {e}")))?;
+            for rec in out.iter_mut().skip(before) {
+                rec.expected = expected.clone();
+                rec.matches = expected.is_empty() || rec.value.trim_end_matches('.').eq_ignore_ascii_case(expected.trim_end_matches('.'));
+            }
+        }
+    }
+
     for a in aliases {
         if !a.alias.synced {
             continue;

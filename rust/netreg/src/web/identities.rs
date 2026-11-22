@@ -48,7 +48,7 @@ pub async fn identities(State(st): State<AppState>, Query(q): Query<FlashQuery>,
         unclaimed_macs => unclaimed,
         zone_names => crate::web::settings::live_zone_names(&st).await,
         flash => q.flash,
-        user => user, is_admin => is_admin, ldap_enabled => st.directory.is_some(),
+        user => user, is_admin => is_admin, ldap_enabled => st.directory().await.is_some(),
     };
     Ok(Html(st.templates.render("settings_identities", ctx)?))
 }

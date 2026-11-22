@@ -21,7 +21,7 @@ pub async fn api_keys_page(State(st): State<AppState>, Query(q): Query<FlashQuer
         title => "Settings · API Keys",
         api_keys => views,
         flash => q.flash,
-        user => user, is_admin => is_admin, ldap_enabled => st.directory.is_some(),
+        user => user, is_admin => is_admin, ldap_enabled => st.directory().await.is_some(),
     };
     Ok(Html(st.templates.render("settings_api_keys", ctx)?))
 }

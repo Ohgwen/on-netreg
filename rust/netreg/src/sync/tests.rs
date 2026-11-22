@@ -6,7 +6,7 @@ use chrono::Utc;
 use sea_orm::entity::prelude::*;
 use sea_orm::ActiveValue::Set;
 
-use crate::config::{TechnitiumConfig, UnifiConfig};
+use crate::config::{self, TechnitiumConfig, UnifiConfig};
 use crate::db::{self, device, device_alias, identity, identity_member, sync_event, unifi_controller, unifi_network};
 use crate::settings;
 use crate::technitium::{AddRecordRequest, DeleteRecordRequest, DnsRecord, UpdateRecordRequest};
@@ -52,6 +52,7 @@ async fn seed_technitium(conn: &DatabaseConnection) {
     let now = Utc::now();
     db::technitium_settings::ActiveModel {
         id: Set(1),
+        base_url: Set("http://technitium.test".into()),
         created_at: Set(now),
         updated_at: Set(now),
         ..Default::default()
@@ -164,7 +165,7 @@ impl DnsClient for FakeDns {
 fn new_test_engine(conn: DatabaseConnection, dns: Arc<FakeDns>, uc: Arc<dyn UnifiClient>) -> Engine {
     let new_unifi: NewUnifiClientFn = Box::new(move |_: &UnifiConfig| Ok(uc.clone()));
     let new_dns: NewDnsClientFn = Box::new(move |_: &TechnitiumConfig| dns.clone() as Arc<dyn DnsClient>);
-    Engine::new(conn, settings::key("test-secret"), new_unifi, new_dns)
+    Engine::new(conn, settings::key("test-secret"), config::Config::default(), new_unifi, new_dns)
 }
 
 fn dns_record(name: &str, rtype: &str, ip: &str) -> DnsRecord {
@@ -362,7 +363,7 @@ async fn run_once_ignores_other_controllers_historical_client() {
     });
     let dns_for_fn = dns.clone();
     let new_dns: NewDnsClientFn = Box::new(move |_: &TechnitiumConfig| dns_for_fn.clone() as Arc<dyn DnsClient>);
-    let e = Engine::new(conn.clone(), settings::key("test-secret"), new_unifi, new_dns);
+    let e = Engine::new(conn.clone(), settings::key("test-secret"), config::Config::default(), new_unifi, new_dns);
 
     for _ in 0..2 {
         e.run_once().await.unwrap();

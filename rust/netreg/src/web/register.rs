@@ -256,7 +256,7 @@ fn clear_owner(dev: &mut device::Model) {
 /// Resolves `username` against the directory, so only real directory
 /// users can be assigned.
 pub async fn lookup_owner(st: &AppState, username: &str) -> Result<directory::User, AppError> {
-    let Some(dir) = &st.directory else {
+    let Some(dir) = st.directory().await else {
         return Err(InputError("LDAP is not configured, so devices can't be assigned to users.".into()).into());
     };
     match tokio::time::timeout(Duration::from_secs(15), dir.lookup(username)).await {
@@ -336,7 +336,7 @@ pub async fn register_form(State(st): State<AppState>, Query(q): Query<RegisterQ
     }
     let reg_zones = zone_choices(&st).await;
     let (user, is_admin) = st.actor(&jar);
-    let ctx = minijinja::context! { ..form_page("", &input, reg_zones), ..minijinja::context!{ user => user, is_admin => is_admin, ldap_enabled => st.directory.is_some() } };
+    let ctx = minijinja::context! { ..form_page("", &input, reg_zones), ..minijinja::context!{ user => user, is_admin => is_admin, ldap_enabled => st.directory().await.is_some() } };
     Ok(Html(st.templates.render("register", ctx)?))
 }
 
@@ -347,7 +347,7 @@ pub async fn register_submit(State(st): State<AppState>, jar: PrivateCookieJar, 
         Err(AppError::Input(msg)) => {
             let reg_zones = zone_choices(&st).await;
             let (user, is_admin) = st.actor(&jar);
-            let ctx = minijinja::context! { ..form_page(&msg, &input, reg_zones), ..minijinja::context!{ user => user, is_admin => is_admin, ldap_enabled => st.directory.is_some() } };
+            let ctx = minijinja::context! { ..form_page(&msg, &input, reg_zones), ..minijinja::context!{ user => user, is_admin => is_admin, ldap_enabled => st.directory().await.is_some() } };
             return Ok((axum::http::StatusCode::UNPROCESSABLE_ENTITY, Html(st.templates.render("register", ctx)?)).into_response());
         }
         Err(e) => return Err(e.into()),
@@ -377,7 +377,7 @@ pub async fn register_submit(State(st): State<AppState>, jar: PrivateCookieJar, 
 }
 
 pub async fn user_search(State(st): State<AppState>, Query(q): Query<std::collections::HashMap<String, String>>) -> Result<Response, HtmlError> {
-    let Some(dir) = &st.directory else {
+    let Some(dir) = st.directory().await else {
         return Ok((axum::http::StatusCode::NOT_FOUND, "LDAP is not configured").into_response());
     };
     let query = q.get("q").cloned().unwrap_or_default();

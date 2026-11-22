@@ -34,7 +34,7 @@ pub async fn register(State(st): State<AppState>, key: MaybeApiKey, Json(input):
 
 pub async fn user_search(State(st): State<AppState>, key: MaybeApiKey, Query(q): Query<std::collections::HashMap<String, String>>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Read)?;
-    let Some(dir) = &st.directory else {
+    let Some(dir) = st.directory().await else {
         return Err(JsonError(AppError::NotFound("LDAP is not configured".into())));
     };
     let query = q.get("q").cloned().unwrap_or_default();

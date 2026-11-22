@@ -1,7 +1,9 @@
 use std::collections::HashMap;
+use std::net::Ipv6Addr;
 
 use anyhow::{Context, Result};
 use reqwest::Method;
+use serde_json::Value;
 
 use crate::macaddr;
 
@@ -65,6 +67,7 @@ fn to_network_client(c: &ApiClient, online: bool) -> NetworkClient {
         name: c.name.clone(),
         hostname: c.hostname.clone(),
         ip,
+        ipv6: first_ipv6(&c.extra).unwrap_or_default(),
         is_wired: c.is_wired,
         is_guest: c.is_guest,
         is_fixed_ip: c.use_fixed_ip && !c.fixed_ip.is_empty(),
@@ -81,6 +84,38 @@ fn to_network_client(c: &ApiClient, online: bool) -> NetworkClient {
         tx_bytes: c.tx_bytes,
         blocked: c.blocked,
     }
+}
+
+/// Looks for a global-scope IPv6 address among `extra`'s raw fields, since
+/// no known UniFi API (official or private) documents one for a client --
+/// see the comment on [`NetworkClient::ipv6`]. Scans every key containing
+/// "ipv6" (case-insensitive), accepting either a bare string or an array of
+/// strings, and returns the first value that parses as a non-link-local,
+/// non-loopback IPv6 address. `HashMap` iteration order is unspecified, so
+/// with more than one matching key the choice among them isn't stable --
+/// acceptable since real clients are only expected to report at most one
+/// such field.
+fn first_ipv6(extra: &HashMap<String, Value>) -> Option<String> {
+    let is_usable = |ip: &Ipv6Addr| !ip.is_loopback() && !ip.is_unicast_link_local();
+
+    for (key, value) in extra {
+        if !key.to_ascii_lowercase().contains("ipv6") {
+            continue;
+        }
+        let candidates: Vec<&str> = match value {
+            Value::String(s) => vec![s.as_str()],
+            Value::Array(items) => items.iter().filter_map(Value::as_str).collect(),
+            _ => continue,
+        };
+        for c in candidates {
+            if let Ok(ip) = c.parse::<Ipv6Addr>() {
+                if is_usable(&ip) {
+                    return Some(ip.to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -128,6 +163,35 @@ mod tests {
         ];
         for (name, client, online, want) in cases {
             assert_eq!(to_network_client(&client, online).ip, want, "{name}");
+        }
+    }
+
+    #[test]
+    fn first_ipv6_scans_unknown_fields() {
+        let cases: Vec<(&str, HashMap<String, Value>, &str)> = vec![
+            (
+                "a plausible string field",
+                HashMap::from([("ipv6_address".to_string(), Value::String("2001:db8::1".to_string()))]),
+                "2001:db8::1",
+            ),
+            (
+                "a plausible array field",
+                HashMap::from([(
+                    "ipv6_addresses".to_string(),
+                    Value::Array(vec![Value::String("fe80::1".to_string()), Value::String("2001:db8::2".to_string())]),
+                )]),
+                "2001:db8::2",
+            ),
+            (
+                "link-local only is ignored",
+                HashMap::from([("ipv6_addr".to_string(), Value::String("fe80::1".to_string()))]),
+                "",
+            ),
+            ("no matching key", HashMap::from([("hostname".to_string(), Value::String("2001:db8::1".to_string()))]), ""),
+            ("not an ipv6 literal", HashMap::from([("ipv6".to_string(), Value::String("not-an-ip".to_string()))]), ""),
+        ];
+        for (name, extra, want) in cases {
+            assert_eq!(first_ipv6(&extra).unwrap_or_default(), want, "{name}");
         }
     }
 }

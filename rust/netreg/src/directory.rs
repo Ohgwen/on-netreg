@@ -65,28 +65,7 @@ impl LdapDirectory {
     }
 
     async fn connect(&self) -> Result<ldap3::Ldap> {
-        let settings = LdapConnSettings::new()
-            .set_conn_timeout(self.cfg.timeout)
-            .set_starttls(self.cfg.start_tls && self.cfg.url.starts_with("ldap://"))
-            .set_no_tls_verify(self.cfg.insecure_skip_verify);
-
-        let (conn, mut ldap) = LdapConnAsync::with_settings(settings, &self.cfg.url)
-            .await
-            .context("connecting to ldap")?;
-        tokio::spawn(async move {
-            if let Err(e) = conn.drive().await {
-                tracing::warn!(error = %e, "ldap connection driver failed");
-            }
-        });
-
-        if !self.cfg.bind_dn.is_empty() {
-            ldap.simple_bind(&self.cfg.bind_dn, &self.cfg.bind_password)
-                .await
-                .context("ldap bind")?
-                .success()
-                .context("ldap bind")?;
-        }
-        Ok(ldap)
+        ldap_connect(&self.cfg).await
     }
 
     async fn run_search(&self, filter: &str, limit: i32) -> Result<Vec<User>> {
@@ -124,7 +103,7 @@ impl LdapDirectory {
 
 /// Small extension to accept a size-limit-exceeded result the same way a
 /// size-limited search in Go still returns the entries found so far.
-trait SearchResultExt {
+pub(crate) trait SearchResultExt {
     fn success_or_sizelimit(self) -> Result<(Vec<ldap3::ResultEntry>, ldap3::LdapResult)>;
 }
 impl SearchResultExt for ldap3::SearchResult {
@@ -166,6 +145,35 @@ impl Directory for LdapDirectory {
         }
         Err(NotFound.into())
     }
+}
+
+/// Opens and binds an LDAP connection per `cfg`, the same way for any
+/// caller that needs one -- shared by [`LdapDirectory`] and
+/// `crate::freeipa`'s cache sync, which otherwise has no connection of its
+/// own to reuse.
+pub(crate) async fn ldap_connect(cfg: &LdapConfig) -> Result<ldap3::Ldap> {
+    let settings = LdapConnSettings::new()
+        .set_conn_timeout(cfg.timeout)
+        .set_starttls(cfg.start_tls && cfg.url.starts_with("ldap://"))
+        .set_no_tls_verify(cfg.insecure_skip_verify);
+
+    let (conn, mut ldap) = LdapConnAsync::with_settings(settings, &cfg.url)
+        .await
+        .context("connecting to ldap")?;
+    tokio::spawn(async move {
+        if let Err(e) = conn.drive().await {
+            tracing::warn!(error = %e, "ldap connection driver failed");
+        }
+    });
+
+    if !cfg.bind_dn.is_empty() {
+        ldap.simple_bind(&cfg.bind_dn, &cfg.bind_password)
+            .await
+            .context("ldap bind")?
+            .success()
+            .context("ldap bind")?;
+    }
+    Ok(ldap)
 }
 
 /// Bounds connection establishment by the configured timeout. Exposed for

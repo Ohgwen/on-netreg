@@ -77,6 +77,12 @@ pub struct Model {
 
     #[sea_orm(column_type = "String(StringLen::N(45))")]
     pub ip_address: String,
+    /// The global-scope IPv6 address UniFi reports for this client, if any.
+    /// Link-local (fe80::/10) addresses are never stored here. Kept
+    /// separate from `ip_address` (rather than overloading it) since the A
+    /// and AAAA records are reconciled and applied independently.
+    #[sea_orm(column_type = "String(StringLen::N(45))")]
+    pub ipv6_address: String,
 
     /// The UnifiController this device was last seen on.
     #[sea_orm(indexed)]
@@ -150,6 +156,11 @@ pub struct Model {
     /// successfully written to Technitium.
     pub dns_record_synced: bool,
     pub last_sync_error: String,
+    /// Mirrors `dns_record_synced`/`last_sync_error` for the AAAA record,
+    /// tracked separately since it succeeds/fails independently of the A
+    /// record.
+    pub ipv6_dns_record_synced: bool,
+    pub ipv6_last_sync_error: String,
 
     pub first_seen: DateTimeUtc,
     #[sea_orm(indexed)]
@@ -169,6 +180,7 @@ impl Default for Model {
             unifi_name: String::new(),
             override_hostname: None,
             ip_address: String::new(),
+            ipv6_address: String::new(),
             controller_id: 0,
             identity_id: None,
             network_id: None,
@@ -198,6 +210,8 @@ impl Default for Model {
             managed: false,
             dns_record_synced: false,
             last_sync_error: String::new(),
+            ipv6_dns_record_synced: false,
+            ipv6_last_sync_error: String::new(),
             first_seen: zero,
             last_seen: zero,
             created_at: zero,

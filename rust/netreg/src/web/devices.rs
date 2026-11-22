@@ -378,7 +378,7 @@ pub async fn dashboard(
         zone_options => zone_options,
         user => user,
         is_admin => is_admin,
-        ldap_enabled => st.directory.is_some(),
+        ldap_enabled => st.directory().await.is_some(),
         filter_qs => filter_query_prefix(&f),
         total_count => total,
         page => page,
@@ -516,6 +516,10 @@ pub async fn device_detail(
     if let Some(nid) = dev.network_id {
         view.network = unifi_network::Entity::find_by_id(nid).one(&st.conn).await?;
     }
+    if let Some(host) = views::lookup_ipa_host(&st.conn, &view.fqdn).await {
+        view.ipa_host_fqdn = host.fqdn.clone();
+        view.ipa_host_url = views::ipa_host_url(&st.ipa_web_url().await, &host.fqdn);
+    }
 
     let (records, records_err) = match crate::web::records::device_records(&st, &dev, &aliases).await {
         Ok(r) => (r, String::new()),
@@ -535,7 +539,7 @@ pub async fn device_detail(
         flash => q.flash,
         user => user,
         is_admin => is_admin,
-        ldap_enabled => st.directory.is_some(),
+        ldap_enabled => st.directory().await.is_some(),
     };
     Ok(Html(st.templates.render("device", ctx)?))
 }
@@ -578,7 +582,7 @@ pub async fn events(State(st): State<AppState>, Query(q): Query<EventsQuery>, ja
         filter_actor => q.actor,
         user => user,
         is_admin => is_admin,
-        ldap_enabled => st.directory.is_some(),
+        ldap_enabled => st.directory().await.is_some(),
     };
     Ok(Html(st.templates.render("events", ctx)?))
 }
@@ -737,10 +741,29 @@ pub async fn forget_device(State(st): State<AppState>, Path(id): Path<u32>, jar:
 pub struct BulkForm {
     #[serde(default)]
     pub action: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "csv_ids")]
     pub ids: Vec<u32>,
     #[serde(default)]
     pub owner: String,
+}
+
+/// Parses the bulk-select checkboxes' selected device IDs from a single
+/// comma-separated `ids` field, rather than repeating the `ids` key once
+/// per checkbox. `axum::Form` deserializes via `serde_urlencoded`, which
+/// -- unlike a typical web framework's form parser -- has no support for
+/// collecting a repeated key into a sequence at all: a single occurrence
+/// fails because the field expects a sequence and gets a bare string, and
+/// two or more occurrences fail even earlier, as a "duplicate field"
+/// error from the struct's own deserializer, before the field's type is
+/// even considered. `tables.js`'s bulk-bar submit handler joins the
+/// checked rows' ids into this one field before posting.
+fn csv_ids<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<u32>, D::Error> {
+    let raw = String::deserialize(deserializer)?;
+    raw.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.parse().map_err(|e| serde::de::Error::custom(format!("invalid device id {s:?}: {e}"))))
+        .collect()
 }
 
 /// Applies one action (include/exclude/forget/assign/unassign) to every
@@ -784,4 +807,47 @@ pub async fn bulk_action(
 
     let flash = format!("Bulk {} applied to {count} device(s).", form.action);
     Ok(redirect_back(&headers, "/", &flash).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::extract::FromRequest;
+
+    async fn parse_bulk_form(body: &'static str) -> BulkForm {
+        let req = axum::http::Request::builder()
+            .method("POST")
+            .uri("/devices/bulk")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(axum::body::Body::from(body))
+            .unwrap();
+        let Form(form) = Form::<BulkForm>::from_request(req, &()).await.unwrap();
+        form
+    }
+
+    #[tokio::test]
+    async fn bulk_form_parses_a_single_selected_id() {
+        // Regression test: `serde_urlencoded` can't deserialize a bare
+        // `Vec<u32>` from a form field at all (see `csv_ids`), which used
+        // to surface as "invalid type: string ..., expected a sequence"
+        // for exactly one selected device.
+        let form = parse_bulk_form("action=assign&owner=alice&ids=426").await;
+        assert_eq!(form.ids, vec![426]);
+        assert_eq!(form.action, "assign");
+    }
+
+    #[tokio::test]
+    async fn bulk_form_parses_multiple_selected_ids() {
+        let form = parse_bulk_form("action=exclude&ids=426%2C427%2C428").await;
+        assert_eq!(form.ids, vec![426, 427, 428]);
+    }
+
+    #[tokio::test]
+    async fn bulk_form_parses_no_selected_ids() {
+        let form = parse_bulk_form("action=exclude").await;
+        assert!(form.ids.is_empty());
+
+        let form = parse_bulk_form("action=exclude&ids=").await;
+        assert!(form.ids.is_empty());
+    }
 }

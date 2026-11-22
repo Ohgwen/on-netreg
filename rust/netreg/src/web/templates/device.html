@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block content %}
 <div class="page-head">
-  <h1>{{ device.effective_hostname }}</h1>
+  <h1 class="mono">{{ device.fqdn }}</h1>
   <span><a href="/register?mac={{ device.mac }}">Edit registration</a> &middot; <a href="/">&larr; Back to devices</a></span>
 </div>
 {% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
@@ -18,12 +18,17 @@
     <datalist id="owner-options"></datalist>
     <button type="submit">Assign</button>
   </form>
-  {% if device.owner_username %}<span class="muted">{{ device.owner_name }}{% if device.owner_email %} &lt;{{ device.owner_email }}&gt;{% endif %}</span>{% endif %}
-  {% elif device.owner_username %}{{ device.owner_name }} ({{ device.owner_username }})
+  {% if device.owner_username %}<a href="/users/{{ device.owner_username }}" class="muted">{{ device.owner_name }}{% if device.owner_email %} &lt;{{ device.owner_email }}&gt;{% endif %}</a>{% endif %}
+  {% elif device.owner_username %}<a href="/users/{{ device.owner_username }}">{{ device.owner_name }} ({{ device.owner_username }})</a>
   {% else %}<span class="badge badge-muted">LDAP not configured</span>{% endif %}
 </td></tr>
 <tr><th>UniFi name</th><td>{{ device.unifi_name }}</td></tr>
 <tr><th>UniFi console</th><td>{% if device.controller_name %}{{ device.controller_name }}{% else %}<span class="badge badge-muted">not seen by a console yet</span>{% endif %}</td></tr>
+<tr><th>FreeIPA host</th><td>
+  {% if device.ipa_host_url %}<a href="{{ device.ipa_host_url }}" target="_blank" rel="noopener">{{ device.ipa_host_fqdn }}</a>
+  {% elif device.ipa_host_fqdn %}{{ device.ipa_host_fqdn }}
+  {% else %}<span class="badge badge-muted" title="no FreeIPA host entry matches this device's FQDN">not enrolled</span>{% endif %}
+</td></tr>
 <tr><th>Network</th><td>
   {% if device.network %}{% if is_admin %}<a href="/settings/networks/{{ device.network.id }}">{{ device.network.name }}</a>{% else %}{{ device.network.name }}{% endif %} <span class="mono muted">{{ device.network.ip_subnet }}</span>
   {% else %}<span class="badge badge-muted" title="the network is decided by which known subnet contains the device's address">no known subnet contains this address</span>{% endif %}
@@ -33,6 +38,7 @@
 {% if device.os %}<tr><th>OS</th><td>{{ device.os }}</td></tr>{% endif %}
 {% if device.description %}<tr><th>Description</th><td>{{ device.description }}</td></tr>{% endif %}
 <tr><th>IP address</th><td class="mono">{{ device.ip_address }}</td></tr>
+<tr><th>IPv6 address</th><td class="mono">{% if device.ipv6_address %}{{ device.ipv6_address }}{% else %}<span class="badge badge-muted">none seen</span>{% endif %}</td></tr>
 <tr><th>Addressing</th><td>
   {% if device.address_mode == "static" %}<span class="badge badge-muted">static</span>
   {% elif device.is_fixed_ip %}<span class="badge badge-muted">DHCP reserved</span>
