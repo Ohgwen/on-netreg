@@ -1,0 +1,67 @@
+{% extends "layout.html" %}
+{% block content %}
+<div class="page-head">
+  <h1>{% if display_name %}{{ display_name }}{% else %}{{ username }}{% endif %}</h1>
+  <span>
+    {% if ipa_user_url %}<a href="{{ ipa_user_url }}" target="_blank" rel="noopener">View in FreeIPA</a> &middot; {% endif %}
+    <a href="/">&larr; Back to devices</a>
+  </span>
+</div>
+{% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+{% if not profile %}<p class="hint">No cached FreeIPA profile for this user yet -- showing what's on their assigned devices. The profile cache refreshes periodically; it may just not have synced yet, or LDAP/FreeIPA host-profile caching isn't configured.</p>{% endif %}
+
+<div class="card">
+<table class="detail">
+<tbody>
+<tr><th>Username</th><td class="mono">{{ username }}</td></tr>
+<tr><th>Email</th><td>{% if email %}{{ email }}{% else %}<span class="badge badge-muted">&mdash;</span>{% endif %}</td></tr>
+{% if profile %}
+<tr><th>Phone</th><td>{% if profile.phone %}{{ profile.phone }}{% else %}<span class="badge badge-muted">&mdash;</span>{% endif %}</td></tr>
+<tr><th>Mobile</th><td>{% if profile.mobile %}{{ profile.mobile }}{% else %}<span class="badge badge-muted">&mdash;</span>{% endif %}</td></tr>
+<tr><th>Title</th><td>{% if profile.title %}{{ profile.title }}{% else %}<span class="badge badge-muted">&mdash;</span>{% endif %}</td></tr>
+<tr><th>Department</th><td>{% if profile.department %}{{ profile.department }}{% else %}<span class="badge badge-muted">&mdash;</span>{% endif %}</td></tr>
+<tr><th>Address</th><td>
+  {% if profile.street or profile.city or profile.state or profile.postal_code %}
+  {{ profile.street }}{% if profile.street and (profile.city or profile.state) %}, {% endif %}{{ profile.city }}{% if profile.city and profile.state %}, {% endif %}{{ profile.state }} {{ profile.postal_code }}
+  {% else %}<span class="badge badge-muted">&mdash;</span>{% endif %}
+</td></tr>
+<tr><th>Manager</th><td>{% if manager %}<a href="/users/{{ manager }}">{{ manager }}</a>{% else %}<span class="badge badge-muted">&mdash;</span>{% endif %}</td></tr>
+<tr><th>Groups</th><td>
+  {% if groups %}{% for g in groups %}<span class="badge badge-muted">{{ g }}</span> {% endfor %}{% else %}<span class="badge badge-muted">&mdash;</span>{% endif %}
+</td></tr>
+<tr><th>Profile last synced</th><td class="muted">{{ profile.synced_at }}</td></tr>
+{% endif %}
+</tbody>
+</table>
+</div>
+
+<div class="section-head"><h2>Devices</h2></div>
+<div class="table-wrap">
+<table class="devices">
+<thead>
+<tr>
+  <th>Hostname</th>
+  <th>IP</th>
+  <th>IPv6</th>
+  <th>MAC</th>
+  <th>FreeIPA host</th>
+  <th>Last seen</th>
+</tr>
+</thead>
+<tbody>
+{% for d in devices %}
+<tr>
+  <td><a href="/devices/{{ d.id }}" class="mono">{{ d.fqdn }}</a></td>
+  <td class="mono">{{ d.ip_address }}</td>
+  <td class="mono">{% if d.ipv6_address %}{{ d.ipv6_address }}{% else %}<span class="badge badge-muted">&mdash;</span>{% endif %}</td>
+  <td class="mono">{{ d.mac }}</td>
+  <td>{% if d.ipa_host_url %}<a href="{{ d.ipa_host_url }}" target="_blank" rel="noopener">{{ d.ipa_host_fqdn }}</a>{% elif d.ipa_host_fqdn %}{{ d.ipa_host_fqdn }}{% else %}<span class="badge badge-muted">not enrolled</span>{% endif %}</td>
+  <td>{% if d.last_seen_display %}{{ d.last_seen_display }}{% else %}<span class="badge badge-muted">never</span>{% endif %}</td>
+</tr>
+{% else %}
+<tr><td colspan="6" class="empty">No devices currently assigned to this user.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% endblock %}
