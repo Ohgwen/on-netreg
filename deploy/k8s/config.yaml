@@ -1,0 +1,97 @@
+# Copy to config.yaml and fill in, or set the equivalent NETREG_* env vars
+# (see internal/config/config.go) -- env vars always win over this file.
+
+database:
+  driver: postgres        # DSN comes from NETREG_DATABASE_DSN (Secret)
+
+# unifi/technitium below: any field left unset here keeps whatever's
+# configured in the webapp under Settings (DB/UI-managed). Any field set
+# here always wins over the UI on every restart -- not just a one-time
+# seed. This deployment manages its real unifi/technitium connection from
+# the Settings UI, so these are commented out; uncomment a field here only
+# if you want config.yaml (or its NETREG_* env var) to be the permanent
+# source of truth for it instead.
+unifi:
+  # base_url: https://192.168.1.1
+  # username: netreg-svc
+  # password: changeme
+  # site: default
+  # insecure_skip_verify: true   # usually needed for a UDM's self-signed cert
+  poll_interval: 60s
+
+technitium:
+  # base_url: http://technitium:5380
+  # username: admin
+  # password: changeme
+  zone: lan.example.com
+  ttl: 3600
+  create_ptr: true
+
+dns:
+  fallback_pattern: "{vendor}-{macsuffix}"
+  remove_after_absence_days: 30
+
+oidc:
+  # auth_enabled is false below, and these are still placeholder example
+  # values (the real OIDC connection, if any, is managed from Settings >
+  # OAuth/OIDC in the webapp) -- commented out so they read as "unset"
+  # under the override rule instead of permanently clobbering whatever's
+  # entered there. Uncomment a field here only if you want config.yaml to
+  # be its permanent source of truth instead of the UI.
+  # issuer_url: https://idp.example.com   # or any OIDC provider
+  # client_id: netreg
+  # client_secret: changeme
+  # redirect_url: http://netreg.example.com/auth/callback
+  # scopes: [openid, profile, email]
+  # groups_claim/admin_group gate the Settings area (connections, zones) to
+  # a specific group. Leave admin_group blank to give every logged-in user
+  # Settings access too.
+  # groups_claim: groups
+  # admin_group: ""
+
+ldap:
+  url: ldaps://on-ipa-01.ipa.owennetworks.live:636
+  bind_dn: uid=svc_netreg,cn=users,cn=accounts,dc=ipa,dc=owennetworks,dc=live
+  # Set via the NETREG_LDAP_BIND_PASSWORD env var instead of here -- env
+  # vars always win over this file (see internal/config/config.go).
+  base_dn: cn=users,cn=accounts,dc=ipa,dc=owennetworks,dc=live
+  # start_tls: false             # upgrade a plain ldap:// connection
+  insecure_skip_verify: true
+  user_filter: "(objectClass=inetorgperson)"   # AD: "(&(objectCategory=person)(objectClass=user))"
+  username_attr: uid                  # AD: sAMAccountName
+  display_name_attr: cn                 # AD: displayName
+  mail_attr: mail
+  # Optional: extra FreeIPA/RFC2307 user attributes shown on each user's
+  # profile page (/users/<username>). Leave any blank to skip it.
+  # phone_attr: telephoneNumber
+  # mobile_attr: mobile
+  # title_attr: title
+  # department_attr: departmentNumber
+  # street_attr: street
+  # city_attr: l
+  # state_attr: st
+  # postal_code_attr: postalCode
+  # manager_attr: manager
+  # memberof_attr: memberOf
+  # Optional: links each device to its FreeIPA host entry by matching the
+  # device's FQDN. Leave hosts_base_dn blank to disable host linking.
+  # hosts_base_dn: cn=computers,cn=accounts,dc=ipa,dc=owennetworks,dc=live
+  # host_object_class: "(objectClass=ipahost)"
+  # host_fqdn_attr: fqdn
+  # host_macaddress_attr: macAddress
+  # host_description_attr: description
+  # host_memberof_attr: memberOf
+  # Base URL of the FreeIPA WebUI, for linking to a user/host's own page.
+  # web_url: https://on-ipa-01.ipa.owennetworks.live
+  # How often the user/host profile cache refreshes.
+  # cache_sync_interval: 1h
+
+server:
+  listen_addr: ":8080"
+  # Set to false (or run with -disable-auth) to serve the dashboard with no
+  # login at all, and Settings open to anyone. INSECURE -- only for local
+  # development on a trusted network. When true (default), oidc.* is
+  # required.
+  auth_enabled: true
+  # Signs OIDC session cookies AND derives the key used to encrypt UniFi/
+  # Technitium passwords stored in the database. Required either way.
