@@ -32,15 +32,18 @@ pub use unifi_network::Model as UnifiNetwork;
 /// user's display name/email.
 pub const SYSTEM_ACTOR: &str = "system";
 
-/// The sentinel "unset" timestamp, equivalent to Go's zero time.Time: used
-/// for Device/Identity fields (e.g. first_seen) that haven't been set yet.
+/// The sentinel "unset" timestamp, equal to Go's zero time.Time
+/// (0001-01-01T00:00:00Z): used for Device/Identity fields (e.g. first_seen)
+/// that haven't been set yet. Not chrono's MIN_UTC, which postgres can't
+/// store (its timestamptz range starts at 4713 BC).
 pub fn zero_time() -> sea_orm::prelude::DateTimeUtc {
-    sea_orm::prelude::DateTimeUtc::MIN_UTC
+    chrono::DateTime::from_timestamp(-62_135_596_800, 0).expect("0001-01-01 is in range")
 }
 
-/// Reports whether `t` is the [`zero_time`] sentinel.
+/// Reports whether `t` is the [`zero_time`] sentinel. `<=` also matches the
+/// MIN_UTC sentinel older sqlite rows were written with.
 pub fn is_zero_time(t: sea_orm::prelude::DateTimeUtc) -> bool {
-    t == zero_time()
+    t <= zero_time()
 }
 
 use anyhow::{Context, Result};
