@@ -319,7 +319,7 @@ impl AppState {
         }
     }
 
-    pub async fn unifi_writer(&self, controller_id: u32) -> Result<crate::unifi::Api, AppError> {
+    pub async fn unifi_writer(&self, controller_id: i32) -> Result<crate::unifi::Api, AppError> {
         let controllers = crate::settings::load_controllers(&self.conn, &self.secret_key, &self.cfg)
             .await
             .map_err(AppError::from)?;

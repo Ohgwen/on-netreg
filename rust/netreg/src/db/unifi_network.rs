@@ -11,11 +11,11 @@ use serde::{Deserialize, Serialize};
 #[sea_orm(table_name = "unifi_networks")]
 pub struct Model {
     #[sea_orm(primary_key)]
-    pub id: u32,
+    pub id: i32,
 
     /// The controller this network was imported from; 0 for a Manual network.
     #[sea_orm(indexed)]
-    pub controller_id: u32,
+    pub controller_id: i32,
 
     /// The controller's own id (_id) for this network, used to upsert on
     /// refresh without losing the user-assigned zone. For a Manual network

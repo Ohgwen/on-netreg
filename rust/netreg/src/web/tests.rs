@@ -579,7 +579,7 @@ async fn api_toggle_managed_requires_static() {
 
     let resp = router.oneshot(authed_request("POST", "/api/v1/devices/1/managed", r#"{"managed":true}"#, &key)).await.unwrap();
     assert_eq!(resp.status(), axum::http::StatusCode::OK, "body = {}", body_string(resp).await);
-    let got = device::Entity::find_by_id(1u32).one(&st.conn).await.unwrap().unwrap();
+    let got = device::Entity::find_by_id(1i32).one(&st.conn).await.unwrap().unwrap();
     assert!(got.managed);
 }
 

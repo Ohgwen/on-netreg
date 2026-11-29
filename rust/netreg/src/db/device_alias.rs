@@ -11,10 +11,10 @@ use serde::{Deserialize, Serialize};
 #[sea_orm(table_name = "device_aliases")]
 pub struct Model {
     #[sea_orm(primary_key)]
-    pub id: u32,
+    pub id: i32,
 
     #[sea_orm(indexed)]
-    pub device_id: u32,
+    pub device_id: i32,
     /// The name relative to the zone; a device may have several labels
     /// (e.g. "www.east" in zone "example.com").
     #[sea_orm(column_type = "String(StringLen::N(253))")]

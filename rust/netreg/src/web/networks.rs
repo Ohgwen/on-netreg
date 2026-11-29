@@ -25,11 +25,11 @@ use crate::web::{AppError, AppState, HtmlError, InputError};
 /// The record types the network page can add.
 const RECORD_TYPES: &[&str] = &["A", "AAAA", "CNAME", "TXT", "PTR"];
 
-fn network_url(id: u32) -> String {
+fn network_url(id: i32) -> String {
     format!("/settings/networks/{id}")
 }
 
-async fn network_by_id(conn: &DatabaseConnection, id: u32) -> Result<unifi_network::Model, AppError> {
+async fn network_by_id(conn: &DatabaseConnection, id: i32) -> Result<unifi_network::Model, AppError> {
     unifi_network::Entity::find_by_id(id).one(conn).await?.ok_or_else(|| AppError::NotFound("network not found".into()))
 }
 
@@ -37,10 +37,10 @@ async fn network_by_id(conn: &DatabaseConnection, id: u32) -> Result<unifi_netwo
 /// zone.
 pub async fn network_views(st: &AppState, networks: Vec<unifi_network::Model>) -> Result<Vec<NetworkView>, AppError> {
     let controllers = unifi_controller::Entity::find().all(&st.conn).await?;
-    let by_id: HashMap<u32, unifi_controller::Model> = controllers.into_iter().map(|c| (c.id, c)).collect();
+    let by_id: HashMap<i32, unifi_controller::Model> = controllers.into_iter().map(|c| (c.id, c)).collect();
     let app_settings = crate::settings::load_app(&st.conn, &st.cfg).await.map_err(AppError::Internal)?;
 
-    let counts: Vec<(Option<u32>, i64)> = device::Entity::find()
+    let counts: Vec<(Option<i32>, i64)> = device::Entity::find()
         .select_only()
         .column(device::Column::NetworkId)
         .column_as(device::Column::Id.count(), "n")
@@ -49,7 +49,7 @@ pub async fn network_views(st: &AppState, networks: Vec<unifi_network::Model>) -
         .into_tuple()
         .all(&st.conn)
         .await?;
-    let count_by_id: HashMap<u32, i64> = counts.into_iter().filter_map(|(id, n)| id.map(|id| (id, n))).collect();
+    let count_by_id: HashMap<i32, i64> = counts.into_iter().filter_map(|(id, n)| id.map(|id| (id, n))).collect();
 
     Ok(networks
         .into_iter()
@@ -114,7 +114,7 @@ pub struct NetworkFormRaw {
     pub lease_hours: String,
 }
 
-pub async fn parse_network_form(st: &AppState, form: &NetworkFormRaw, self_id: u32) -> Result<NetworkForm, AppError> {
+pub async fn parse_network_form(st: &AppState, form: &NetworkFormRaw, self_id: i32) -> Result<NetworkForm, AppError> {
     let mut f = NetworkForm {
         name: form.name.trim().to_string(),
         subnet: form.subnet.trim().to_string(),
@@ -200,7 +200,7 @@ fn manual_network_id() -> String {
     format!("manual:{}", hex::encode(b))
 }
 
-pub async fn edit_network(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar, Form(raw): Form<NetworkFormRaw>) -> Result<Response, HtmlError> {
+pub async fn edit_network(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar, Form(raw): Form<NetworkFormRaw>) -> Result<Response, HtmlError> {
     let mut n = network_by_id(&st.conn, id).await?;
     let (actor, _) = st.actor(&jar);
     if !n.manual {
@@ -237,7 +237,7 @@ pub async fn save_network(st: &AppState, n: unifi_network::Model, actor: &str) -
     Ok(n)
 }
 
-pub async fn delete_network(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar) -> Result<Response, HtmlError> {
+pub async fn delete_network(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar) -> Result<Response, HtmlError> {
     let n = network_by_id(&st.conn, id).await?;
     let (actor, _) = st.actor(&jar);
     if !n.manual {
@@ -253,7 +253,7 @@ pub async fn delete_network(State(st): State<AppState>, Path(id): Path<u32>, jar
 pub async fn remove_network(st: &AppState, n: unifi_network::Model, actor: &str) -> Result<(), AppError> {
     let txn = st.conn.begin().await?;
     device::Entity::update_many()
-        .col_expr(device::Column::NetworkId, sea_orm::sea_query::Expr::value(sea_orm::Value::from(None::<u32>)))
+        .col_expr(device::Column::NetworkId, sea_orm::sea_query::Expr::value(sea_orm::Value::from(None::<i32>)))
         .filter(device::Column::NetworkId.eq(n.id))
         .exec(&txn)
         .await?;
@@ -265,7 +265,7 @@ pub async fn remove_network(st: &AppState, n: unifi_network::Model, actor: &str)
     Ok(())
 }
 
-pub async fn network_detail(State(st): State<AppState>, Path(id): Path<u32>, Query(q): Query<HashMap<String, String>>, jar: PrivateCookieJar) -> Result<Html<String>, HtmlError> {
+pub async fn network_detail(State(st): State<AppState>, Path(id): Path<i32>, Query(q): Query<HashMap<String, String>>, jar: PrivateCookieJar) -> Result<Html<String>, HtmlError> {
     let n = network_by_id(&st.conn, id).await?;
     let views = network_views(&st, vec![n.clone()]).await?;
     let mut page = NetworkPage { show_all: q.get("all").map(String::as_str) == Some("1"), ..Default::default() };
@@ -500,7 +500,7 @@ pub struct AddRecordForm {
     pub ptr: Option<String>,
 }
 
-pub async fn add_network_record(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar, Form(form): Form<AddRecordForm>) -> Result<Response, HtmlError> {
+pub async fn add_network_record(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar, Form(form): Form<AddRecordForm>) -> Result<Response, HtmlError> {
     let n = network_by_id(&st.conn, id).await?;
     let (actor, _) = st.actor(&jar);
     let views = network_views(&st, vec![n.clone()]).await?;
@@ -620,7 +620,7 @@ fn registry_sanitize_mismatch(label: &str) -> bool {
     crate::registry::sanitize_label(label) != label
 }
 
-pub async fn delete_network_record(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar, Form(form): Form<HashMap<String, String>>) -> Result<Response, HtmlError> {
+pub async fn delete_network_record(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar, Form(form): Form<HashMap<String, String>>) -> Result<Response, HtmlError> {
     let n = network_by_id(&st.conn, id).await?;
     let (actor, _) = st.actor(&jar);
     let name = form.get("name").cloned().unwrap_or_default();

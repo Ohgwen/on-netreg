@@ -9,10 +9,10 @@ use serde::{Deserialize, Serialize};
 #[sea_orm(table_name = "identity_members")]
 pub struct Model {
     #[sea_orm(primary_key)]
-    pub id: u32,
+    pub id: i32,
 
     #[sea_orm(indexed)]
-    pub identity_id: u32,
+    pub identity_id: i32,
     #[sea_orm(column_type = "String(StringLen::N(17))")]
     pub mac: String,
 

@@ -15,7 +15,7 @@ use crate::web::{AppError, AppState, JsonError};
 
 use super::require_scope;
 
-async fn api_network_by_id(conn: &DatabaseConnection, id: u32) -> Result<unifi_network::Model, JsonError> {
+async fn api_network_by_id(conn: &DatabaseConnection, id: i32) -> Result<unifi_network::Model, JsonError> {
     unifi_network::Entity::find_by_id(id).one(conn).await.map_err(|e| JsonError(e.into()))?.ok_or_else(|| JsonError(AppError::NotFound("network not found".into())))
 }
 
@@ -52,7 +52,7 @@ pub async fn add_network(State(st): State<AppState>, key: MaybeApiKey, Json(body
     Ok((axum::http::StatusCode::CREATED, Json(n)).into_response())
 }
 
-pub async fn network_detail(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>) -> Result<Response, JsonError> {
+pub async fn network_detail(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Read)?;
     let n = api_network_by_id(&st.conn, id).await?;
     let views = network_views(&st, vec![n.clone()]).await?;
@@ -60,7 +60,7 @@ pub async fn network_detail(State(st): State<AppState>, key: MaybeApiKey, Path(i
     Ok(Json(json!({"network": views[0], "devices": devices})).into_response())
 }
 
-pub async fn edit_network(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>, Json(body): Json<HashMap<String, String>>) -> Result<Response, JsonError> {
+pub async fn edit_network(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>, Json(body): Json<HashMap<String, String>>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Admin)?;
     let mut n = api_network_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -82,7 +82,7 @@ pub async fn edit_network(State(st): State<AppState>, key: MaybeApiKey, Path(id)
     Ok(Json(n).into_response())
 }
 
-pub async fn delete_network(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>) -> Result<Response, JsonError> {
+pub async fn delete_network(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Admin)?;
     let n = api_network_by_id(&st.conn, id).await?;
     if !n.manual {
@@ -93,7 +93,7 @@ pub async fn delete_network(State(st): State<AppState>, key: MaybeApiKey, Path(i
     Ok(Json(json!({"status": "ok"})).into_response())
 }
 
-pub async fn set_network_zone(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>, Json(body): Json<HashMap<String, String>>) -> Result<Response, JsonError> {
+pub async fn set_network_zone(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>, Json(body): Json<HashMap<String, String>>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Admin)?;
     let n = api_network_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -103,7 +103,7 @@ pub async fn set_network_zone(State(st): State<AppState>, key: MaybeApiKey, Path
     Ok(Json(n).into_response())
 }
 
-pub async fn add_network_record(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>, Json(body): Json<HashMap<String, String>>) -> Result<Response, JsonError> {
+pub async fn add_network_record(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>, Json(body): Json<HashMap<String, String>>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Admin)?;
     let n = api_network_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -120,7 +120,7 @@ pub async fn add_network_record(State(st): State<AppState>, key: MaybeApiKey, Pa
     Ok((axum::http::StatusCode::CREATED, Json(req)).into_response())
 }
 
-pub async fn delete_network_record(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>, Json(body): Json<HashMap<String, String>>) -> Result<Response, JsonError> {
+pub async fn delete_network_record(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>, Json(body): Json<HashMap<String, String>>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Admin)?;
     api_network_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();

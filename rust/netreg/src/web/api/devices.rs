@@ -14,7 +14,7 @@ use crate::web::{AppError, AppState, JsonError};
 
 use super::require_scope;
 
-async fn api_device_by_id(conn: &DatabaseConnection, id: u32) -> Result<device::Model, JsonError> {
+async fn api_device_by_id(conn: &DatabaseConnection, id: i32) -> Result<device::Model, JsonError> {
     device::Entity::find_by_id(id).one(conn).await.map_err(|e| JsonError(e.into()))?.ok_or_else(|| JsonError(AppError::NotFound("device not found".into())))
 }
 
@@ -24,7 +24,7 @@ pub async fn list_devices(State(st): State<AppState>, key: MaybeApiKey, Query(f)
     Ok(Json(devices).into_response())
 }
 
-pub async fn device_detail(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>) -> Result<Response, JsonError> {
+pub async fn device_detail(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Read)?;
     let dev = api_device_by_id(&st.conn, id).await?;
     let aliases = alias_views(&st.conn, &dev).await?;
@@ -42,7 +42,7 @@ pub struct OverrideBody {
     hostname: String,
 }
 
-pub async fn set_override(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>, Json(body): Json<OverrideBody>) -> Result<Response, JsonError> {
+pub async fn set_override(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>, Json(body): Json<OverrideBody>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::DeviceWrite)?;
     let mut dev = api_device_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -70,7 +70,7 @@ pub struct AddressingBody {
     ip: String,
 }
 
-pub async fn set_addressing(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>, Json(body): Json<AddressingBody>) -> Result<Response, JsonError> {
+pub async fn set_addressing(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>, Json(body): Json<AddressingBody>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::DeviceWrite)?;
     let dev = api_device_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -79,7 +79,7 @@ pub async fn set_addressing(State(st): State<AppState>, key: MaybeApiKey, Path(i
     Ok(Json(json!({"device": dev, "message": message})).into_response())
 }
 
-pub async fn push_name(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>) -> Result<Response, JsonError> {
+pub async fn push_name(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::DeviceWrite)?;
     let mut dev = api_device_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -106,7 +106,7 @@ pub struct ExcludedBody {
     excluded: Option<bool>,
 }
 
-pub async fn toggle_exclude(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>, Json(body): Json<ExcludedBody>) -> Result<Response, JsonError> {
+pub async fn toggle_exclude(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>, Json(body): Json<ExcludedBody>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::DeviceWrite)?;
     let dev = api_device_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -121,7 +121,7 @@ pub struct ManagedBody {
     managed: Option<bool>,
 }
 
-pub async fn toggle_managed(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>, Json(body): Json<ManagedBody>) -> Result<Response, JsonError> {
+pub async fn toggle_managed(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>, Json(body): Json<ManagedBody>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::DeviceWrite)?;
     let dev = api_device_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -130,7 +130,7 @@ pub async fn toggle_managed(State(st): State<AppState>, key: MaybeApiKey, Path(i
     Ok(Json(dev).into_response())
 }
 
-pub async fn forget_device(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>) -> Result<Response, JsonError> {
+pub async fn forget_device(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::DeviceWrite)?;
     let dev = api_device_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -138,7 +138,7 @@ pub async fn forget_device(State(st): State<AppState>, key: MaybeApiKey, Path(id
     Ok(Json(json!({"status": "ok"})).into_response())
 }
 
-pub async fn repair_device_record(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>) -> Result<Response, JsonError> {
+pub async fn repair_device_record(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::DeviceWrite)?;
     let dev = api_device_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -160,7 +160,7 @@ pub struct OwnerBody {
     owner: String,
 }
 
-pub async fn set_owner(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>, Json(body): Json<OwnerBody>) -> Result<Response, JsonError> {
+pub async fn set_owner(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>, Json(body): Json<OwnerBody>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::DeviceWrite)?;
     let dev = api_device_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -173,7 +173,7 @@ pub struct BulkBody {
     #[serde(default)]
     action: String,
     #[serde(default)]
-    ids: Vec<u32>,
+    ids: Vec<i32>,
     #[serde(default)]
     owner: String,
 }
@@ -215,7 +215,7 @@ pub struct AddAliasBody {
     label: String,
 }
 
-pub async fn add_alias(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>, Json(body): Json<AddAliasBody>) -> Result<Response, JsonError> {
+pub async fn add_alias(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>, Json(body): Json<AddAliasBody>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::DeviceWrite)?;
     let dev = api_device_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -226,7 +226,7 @@ pub async fn add_alias(State(st): State<AppState>, key: MaybeApiKey, Path(id): P
     Ok((axum::http::StatusCode::CREATED, Json(json!({"message": message}))).into_response())
 }
 
-pub async fn delete_alias(State(st): State<AppState>, key: MaybeApiKey, Path((id, alias_id)): Path<(u32, u32)>) -> Result<Response, JsonError> {
+pub async fn delete_alias(State(st): State<AppState>, key: MaybeApiKey, Path((id, alias_id)): Path<(i32, i32)>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::DeviceWrite)?;
     let dev = api_device_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();

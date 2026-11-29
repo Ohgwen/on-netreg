@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[sea_orm(table_name = "identities")]
 pub struct Model {
     #[sea_orm(primary_key)]
-    pub id: u32,
+    pub id: i32,
 
     /// The DNS hostname label, unless override_hostname is set.
     #[sea_orm(column_type = "String(StringLen::N(63))")]

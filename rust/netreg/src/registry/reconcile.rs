@@ -53,7 +53,7 @@ pub struct ReconcileResult {
 pub struct NetworkInfo {
     /// The local UnifiNetwork row id, `None` if no known network's subnet
     /// contains the client's address.
-    pub network_id: Option<u32>,
+    pub network_id: Option<i32>,
     /// The resolved target DNS zone: the network's mapped zone, or the
     /// caller's controller/global fallback already applied.
     pub zone: String,
@@ -73,7 +73,7 @@ pub struct NetworkInfo {
 /// fields update every cycle exactly like any other device.
 pub fn reconcile(
     now: DateTime<Utc>,
-    controller_id: u32,
+    controller_id: i32,
     existing: &[Device],
     seen: &[NetworkClient],
     cfg: &DnsConfig,
@@ -1326,7 +1326,7 @@ mod tests {
 
     #[test]
     fn reconcile_keeps_network_while_addressless() {
-        let net_id: u32 = 7;
+        let net_id: i32 = 7;
         let now = Utc::now();
         let existing = Device {
             mac: "10:bb:cc:dd:ee:01".into(),
@@ -1378,7 +1378,7 @@ mod tests {
         ];
         let m = NetworkMatcher::new(networks);
 
-        let cases: &[(&str, u32, u32)] = &[
+        let cases: &[(&str, i32, i32)] = &[
             ("10.0.5.9", 1, 1),
             ("10.0.20.9", 1, 2),
             ("10.0.20.9", 2, 3),

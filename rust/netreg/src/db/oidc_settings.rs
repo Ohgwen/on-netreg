@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 #[sea_orm(table_name = "oidc_settings")]
 pub struct Model {
     #[sea_orm(primary_key)]
-    pub id: u32,
+    pub id: i32,
 
     pub issuer_url: String,
     pub client_id: String,

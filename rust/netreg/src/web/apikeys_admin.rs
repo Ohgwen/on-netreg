@@ -54,14 +54,14 @@ pub async fn create_api_key(st: &AppState, name: &str, scope: ApiKeyScope, actor
     Ok((raw, rec))
 }
 
-pub async fn delete_api_key(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar) -> Result<Response, HtmlError> {
+pub async fn delete_api_key(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar) -> Result<Response, HtmlError> {
     let (actor, _) = st.actor(&jar);
     remove_api_key(&st, id, &actor).await?;
     Ok(Redirect::to(&with_flash("/settings/api-keys", "Key revoked.")).into_response())
 }
 
 /// Revokes an API key and records the audit event.
-pub async fn remove_api_key(st: &AppState, id: u32, actor: &str) -> Result<(), AppError> {
+pub async fn remove_api_key(st: &AppState, id: i32, actor: &str) -> Result<(), AppError> {
     crate::apikeys::revoke(&st.conn, id).await.map_err(AppError::Internal)?;
     st.log_audit("", actor, SyncEventAction::SettingsChange, "revoked API key", true).await;
     Ok(())

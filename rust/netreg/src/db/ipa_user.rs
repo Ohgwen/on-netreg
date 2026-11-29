@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 #[sea_orm(table_name = "ipa_users")]
 pub struct Model {
     #[sea_orm(primary_key)]
-    pub id: u32,
+    pub id: i32,
 
     /// The directory login name (ldap.username_attr), e.g. "jdoe".
     #[sea_orm(unique, indexed, column_type = "String(StringLen::N(255))")]

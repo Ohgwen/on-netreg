@@ -393,7 +393,7 @@ pub async fn user_search(State(st): State<AppState>, Query(q): Query<std::collec
     Ok(Json(users).into_response())
 }
 
-pub async fn set_owner(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar, Form(form): Form<std::collections::HashMap<String, String>>) -> Result<Response, HtmlError> {
+pub async fn set_owner(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar, Form(form): Form<std::collections::HashMap<String, String>>) -> Result<Response, HtmlError> {
     let dev = device_by_id(&st.conn, id).await?;
     let (actor, _) = st.actor(&jar);
     let owner = form.get("owner").cloned().unwrap_or_default();

@@ -506,7 +506,7 @@ async fn run_once_places_device_by_subnet_not_unifi_network() {
 
 // ---- identities ----
 
-async fn seed_identity_member_device(conn: &DatabaseConnection, mac: &str, ctrl_id: u32, ip: &str, last_seen: chrono::DateTime<Utc>) {
+async fn seed_identity_member_device(conn: &DatabaseConnection, mac: &str, ctrl_id: i32, ip: &str, last_seen: chrono::DateTime<Utc>) {
     insert_device(
         conn,
         device::Model { mac: mac.into(), controller_id: ctrl_id, ip_address: ip.into(), last_seen, ..Default::default() },

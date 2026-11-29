@@ -43,7 +43,7 @@ impl NetworkMatcher {
     /// imported from `controller_id` (the console the device was seen on)
     /// beats one from another console, then the lowest ID wins so the
     /// answer is stable.
-    pub fn r#match(&self, ip: &str, controller_id: u32) -> Option<UnifiNetwork> {
+    pub fn r#match(&self, ip: &str, controller_id: i32) -> Option<UnifiNetwork> {
         let parsed: IpAddr = ip.parse().ok()?;
         let mut best: Option<&NetworkEntry> = None;
         for e in &self.entries {
@@ -58,7 +58,7 @@ impl NetworkMatcher {
     }
 }
 
-fn better_match(a: &NetworkEntry, b: &NetworkEntry, controller_id: u32) -> bool {
+fn better_match(a: &NetworkEntry, b: &NetworkEntry, controller_id: i32) -> bool {
     if a.ones != b.ones {
         return a.ones > b.ones;
     }

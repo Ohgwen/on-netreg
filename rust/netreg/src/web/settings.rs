@@ -96,14 +96,14 @@ pub async fn save_general(State(st): State<AppState>, jar: PrivateCookieJar, For
 
 // ---- UniFi controllers ----
 
-async fn controller_by_id(conn: &DatabaseConnection, id: u32) -> Result<unifi_controller::Model, AppError> {
+async fn controller_by_id(conn: &DatabaseConnection, id: i32) -> Result<unifi_controller::Model, AppError> {
     unifi_controller::Entity::find_by_id(id).one(conn).await?.ok_or_else(|| AppError::NotFound("controller not found".into()))
 }
 
 pub async fn controllers(State(st): State<AppState>, Query(q): Query<FlashQuery>, jar: PrivateCookieJar) -> Result<Html<String>, HtmlError> {
     let rows = crate::settings::controllers_display(&st.conn, &st.cfg).await.map_err(AppError::Internal)?;
     let networks = unifi_network::Entity::find().order_by_asc(unifi_network::Column::Name).all(&st.conn).await?;
-    let mut by_controller: std::collections::HashMap<u32, Vec<unifi_network::Model>> = std::collections::HashMap::new();
+    let mut by_controller: std::collections::HashMap<i32, Vec<unifi_network::Model>> = std::collections::HashMap::new();
     for n in networks {
         by_controller.entry(n.controller_id).or_default().push(n);
     }
@@ -173,7 +173,7 @@ pub async fn add_controller(State(st): State<AppState>, jar: PrivateCookieJar, F
     Ok(Redirect::to(&with_flash("/settings/controllers", "Controller added.")).into_response())
 }
 
-pub async fn edit_controller(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar, Form(form): Form<ControllerForm>) -> Result<Response, HtmlError> {
+pub async fn edit_controller(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar, Form(form): Form<ControllerForm>) -> Result<Response, HtmlError> {
     let ctrl = controller_by_id(&st.conn, id).await?;
     let (actor, _) = st.actor(&jar);
     let mut active: unifi_controller::ActiveModel = ctrl.into();
@@ -189,7 +189,7 @@ pub async fn edit_controller(State(st): State<AppState>, Path(id): Path<u32>, ja
     Ok(Redirect::to(&with_flash("/settings/controllers", "Controller updated.")).into_response())
 }
 
-pub async fn delete_controller(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar) -> Result<Response, HtmlError> {
+pub async fn delete_controller(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar) -> Result<Response, HtmlError> {
     let ctrl = controller_by_id(&st.conn, id).await?;
     let (actor, _) = st.actor(&jar);
     let name = ctrl.name.clone();
@@ -211,7 +211,7 @@ async fn controller_client(st: &AppState, ctrl: &unifi_controller::Model) -> Res
     .map_err(AppError::Internal)
 }
 
-pub async fn test_controller(State(st): State<AppState>, Path(id): Path<u32>) -> Result<Response, HtmlError> {
+pub async fn test_controller(State(st): State<AppState>, Path(id): Path<i32>) -> Result<Response, HtmlError> {
     let ctrl = controller_by_id(&st.conn, id).await?;
     let flash = match controller_client(&st, &ctrl).await {
         Err(e) => format!("Connection failed: {e:?}"),
@@ -224,7 +224,7 @@ pub async fn test_controller(State(st): State<AppState>, Path(id): Path<u32>) ->
     Ok(Redirect::to(&with_flash("/settings/controllers", &flash)).into_response())
 }
 
-pub async fn refresh_networks(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar) -> Result<Response, HtmlError> {
+pub async fn refresh_networks(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar) -> Result<Response, HtmlError> {
     let ctrl = controller_by_id(&st.conn, id).await?;
     let (actor, _) = st.actor(&jar);
     let flash = match do_refresh_networks(&st, &ctrl, &actor).await {
@@ -257,7 +257,7 @@ pub struct NetworkZoneForm {
     pub new_zone: String,
 }
 
-pub async fn set_network_zone(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar, Form(form): Form<NetworkZoneForm>) -> Result<Response, HtmlError> {
+pub async fn set_network_zone(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar, Form(form): Form<NetworkZoneForm>) -> Result<Response, HtmlError> {
     let network = unifi_network::Entity::find_by_id(id).one(&st.conn).await?.ok_or_else(|| HtmlError(AppError::NotFound("network not found".into())))?;
     let (actor, _) = st.actor(&jar);
     match crate::web::networks::apply_network_zone(&st, network, &form.zone, &form.new_zone, &actor).await {

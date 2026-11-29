@@ -82,7 +82,7 @@ pub fn decrypt(key: &[u8; 32], ciphertext: &str) -> Result<String> {
 /// UnifiConfig ready to build a client from.
 #[derive(Debug, Clone)]
 pub struct ControllerRuntime {
-    pub id: u32,
+    pub id: i32,
     pub name: String,
     pub config: UnifiConfig,
     pub default_zone: String,
@@ -207,7 +207,7 @@ pub async fn load_technitium(
     key: &[u8; 32],
     cfg: &Config,
 ) -> Result<TechnitiumConfig> {
-    let row = technitium_settings::Entity::find_by_id(1u32)
+    let row = technitium_settings::Entity::find_by_id(1i32)
         .one(conn)
         .await
         .context("loading technitium settings")?
@@ -256,7 +256,7 @@ pub async fn save_technitium(
         active.created_at = Set(now);
     }
 
-    let exists = technitium_settings::Entity::find_by_id(1u32)
+    let exists = technitium_settings::Entity::find_by_id(1i32)
         .one(conn)
         .await
         .context("saving technitium settings")?
@@ -274,7 +274,7 @@ pub async fn save_technitium(
 /// with `cfg.dns.*`/`cfg.unifi.poll_interval` overlaid on top field-by-field
 /// (see [`overlay`]).
 pub async fn load_app(conn: &DatabaseConnection, cfg: &Config) -> Result<app_settings::Model> {
-    let row = match app_settings::Entity::find_by_id(1u32)
+    let row = match app_settings::Entity::find_by_id(1i32)
         .one(conn)
         .await
         .context("loading app settings")?
@@ -317,7 +317,7 @@ pub async fn save_app(
         active.created_at = Set(now);
     }
 
-    let exists = app_settings::Entity::find_by_id(1u32)
+    let exists = app_settings::Entity::find_by_id(1i32)
         .one(conn)
         .await
         .context("saving app settings")?
@@ -335,7 +335,7 @@ pub async fn save_app(
 /// read. Self-healing: returns library defaults (effectively "disabled")
 /// if the row doesn't exist yet, same as [`load_app`]'s safety net.
 pub async fn load_ldap(conn: &DatabaseConnection, key: &[u8; 32], cfg: &Config) -> Result<LdapConfig> {
-    let row = ldap_settings::Entity::find_by_id(1u32)
+    let row = ldap_settings::Entity::find_by_id(1i32)
         .one(conn)
         .await
         .context("loading ldap settings")?
@@ -404,7 +404,7 @@ pub async fn save_ldap(
         active.created_at = Set(now);
     }
 
-    let exists = ldap_settings::Entity::find_by_id(1u32)
+    let exists = ldap_settings::Entity::find_by_id(1i32)
         .one(conn)
         .await
         .context("saving ldap settings")?
@@ -438,7 +438,7 @@ fn parse_scopes(raw: &str) -> Vec<String> {
 /// read fresh on every login by `web::oidc::callback`, since they're
 /// plain strings never baked into the discovery client.
 pub async fn load_oidc(conn: &DatabaseConnection, key: &[u8; 32], cfg: &Config) -> Result<OidcConfig> {
-    let row = oidc_settings::Entity::find_by_id(1u32)
+    let row = oidc_settings::Entity::find_by_id(1i32)
         .one(conn)
         .await
         .context("loading oidc settings")?;
@@ -484,7 +484,7 @@ pub async fn save_oidc(
     admin_group: &str,
 ) -> Result<oidc_settings::Model> {
     let now = Utc::now();
-    let existing = oidc_settings::Entity::find_by_id(1u32)
+    let existing = oidc_settings::Entity::find_by_id(1i32)
         .one(conn)
         .await
         .context("saving oidc settings")?;
@@ -532,7 +532,7 @@ pub async fn save_oidc(
 /// state. The encrypted password column is passed through unmodified; the
 /// page never shows it.
 pub async fn technitium_display(conn: &DatabaseConnection, cfg: &Config) -> Result<technitium_settings::Model> {
-    let row = technitium_settings::Entity::find_by_id(1u32)
+    let row = technitium_settings::Entity::find_by_id(1i32)
         .one(conn)
         .await
         .context("loading technitium settings")?
@@ -654,7 +654,7 @@ pub fn controller_overrides(cfg: &Config) -> Vec<&'static str> {
 /// by the Settings UI to render the LDAP/FreeIPA form. The encrypted bind
 /// password column is passed through unmodified; the page never shows it.
 pub async fn ldap_display(conn: &DatabaseConnection, cfg: &Config) -> Result<ldap_settings::Model> {
-    let row = ldap_settings::Entity::find_by_id(1u32)
+    let row = ldap_settings::Entity::find_by_id(1i32)
         .one(conn)
         .await
         .context("loading ldap settings")?
@@ -750,7 +750,7 @@ pub fn ldap_overrides(cfg: &Config) -> Vec<&'static str> {
 /// The encrypted client secret column is passed through unmodified; the
 /// page never shows it.
 pub async fn oidc_display(conn: &DatabaseConnection, cfg: &Config) -> Result<oidc_settings::Model> {
-    let row = oidc_settings::Entity::find_by_id(1u32)
+    let row = oidc_settings::Entity::find_by_id(1i32)
         .one(conn)
         .await
         .context("loading oidc settings")?
@@ -811,7 +811,7 @@ pub async fn load_networks(conn: &DatabaseConnection) -> Result<Vec<unifi_networ
 /// refreshed.
 pub async fn upsert_networks(
     conn: &DatabaseConnection,
-    controller_id: u32,
+    controller_id: i32,
     fetched: &[unifi::Network],
 ) -> Result<()> {
     for n in fetched {

@@ -232,7 +232,7 @@ pub struct AliasForm {
 
 pub async fn add_alias(
     State(st): State<AppState>,
-    Path(id): Path<u32>,
+    Path(id): Path<i32>,
     jar: PrivateCookieJar,
     Form(form): Form<AliasForm>,
 ) -> Result<Response, HtmlError> {
@@ -253,7 +253,7 @@ pub async fn add_alias(
 
 pub async fn delete_alias(
     State(st): State<AppState>,
-    Path((id, alias_id)): Path<(u32, u32)>,
+    Path((id, alias_id)): Path<(i32, i32)>,
     jar: PrivateCookieJar,
 ) -> Result<Response, HtmlError> {
     let dev = device_by_id(&st.conn, id).await?;

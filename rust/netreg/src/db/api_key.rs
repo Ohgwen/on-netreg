@@ -62,7 +62,7 @@ impl std::fmt::Display for ApiKeyScope {
 #[sea_orm(table_name = "api_keys")]
 pub struct Model {
     #[sea_orm(primary_key)]
-    pub id: u32,
+    pub id: i32,
 
     pub name: String,
     /// The first 8 characters of the raw key, kept so the dashboard can show

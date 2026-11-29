@@ -70,13 +70,13 @@ fn filter_query(f: &DeviceFilters) -> sea_orm::Select<device::Entity> {
     }
     if f.network == "none" {
         query = query.filter(device::Column::NetworkId.is_null());
-    } else if let Ok(id) = f.network.parse::<u32>() {
+    } else if let Ok(id) = f.network.parse::<i32>() {
         query = query.filter(device::Column::NetworkId.eq(id));
     }
     if !f.zone.is_empty() {
         query = query.filter(device::Column::Zone.eq(&f.zone));
     }
-    if let Ok(id) = f.console.parse::<u32>() {
+    if let Ok(id) = f.console.parse::<i32>() {
         query = query.filter(device::Column::ControllerId.eq(id));
     }
     if let Some(t) = parse_filter_date(&f.created_from) {
@@ -143,8 +143,8 @@ pub async fn paginated_devices(
 
 /// Looks up the Identity name for every non-nil identity_id among
 /// `devices`, keyed by identity ID for cheap lookup while rendering.
-pub async fn identity_names(conn: &DatabaseConnection, devices: &[device::Model]) -> Result<HashMap<u32, String>, AppError> {
-    let ids: Vec<u32> = devices.iter().filter_map(|d| d.identity_id).collect();
+pub async fn identity_names(conn: &DatabaseConnection, devices: &[device::Model]) -> Result<HashMap<i32, String>, AppError> {
+    let ids: Vec<i32> = devices.iter().filter_map(|d| d.identity_id).collect();
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
@@ -152,14 +152,14 @@ pub async fn identity_names(conn: &DatabaseConnection, devices: &[device::Model]
     Ok(identities.into_iter().map(|i| (i.id, i.name)).collect())
 }
 
-pub async fn device_by_id(conn: &DatabaseConnection, id: u32) -> Result<device::Model, AppError> {
+pub async fn device_by_id(conn: &DatabaseConnection, id: i32) -> Result<device::Model, AppError> {
     device::Entity::find_by_id(id)
         .one(conn)
         .await?
         .ok_or_else(|| AppError::NotFound("device not found".into()))
 }
 
-pub fn device_url(id: u32) -> String {
+pub fn device_url(id: i32) -> String {
     format!("/devices/{id}")
 }
 
@@ -319,9 +319,9 @@ pub async fn dashboard(
     let names = identity_names(&st.conn, &devices).await?;
 
     let consoles = unifi_controller::Entity::find().order_by_asc(unifi_controller::Column::Name).all(&st.conn).await?;
-    let console_names: HashMap<u32, String> = consoles.iter().map(|c| (c.id, c.name.clone())).collect();
+    let console_names: HashMap<i32, String> = consoles.iter().map(|c| (c.id, c.name.clone())).collect();
     let networks = unifi_network::Entity::find().order_by_asc(unifi_network::Column::Name).all(&st.conn).await?;
-    let networks_by_id: HashMap<u32, unifi_network::Model> = networks.iter().cloned().map(|n| (n.id, n)).collect();
+    let networks_by_id: HashMap<i32, unifi_network::Model> = networks.iter().cloned().map(|n| (n.id, n)).collect();
 
     let mut views: Vec<DeviceView> = Vec::with_capacity(devices.len());
     for d in devices {
@@ -400,9 +400,9 @@ pub async fn export_csv(State(st): State<AppState>, Query(f): Query<DeviceFilter
     let devices = filtered_devices(&st.conn, &f).await?;
     let names = identity_names(&st.conn, &devices).await?;
     let consoles = unifi_controller::Entity::find().all(&st.conn).await?;
-    let console_names: HashMap<u32, String> = consoles.into_iter().map(|c| (c.id, c.name)).collect();
+    let console_names: HashMap<i32, String> = consoles.into_iter().map(|c| (c.id, c.name)).collect();
     let networks = unifi_network::Entity::find().all(&st.conn).await?;
-    let networks_by_id: HashMap<u32, unifi_network::Model> = networks.into_iter().map(|n| (n.id, n)).collect();
+    let networks_by_id: HashMap<i32, unifi_network::Model> = networks.into_iter().map(|n| (n.id, n)).collect();
 
     let mut out = String::new();
     out.push_str("Hostname,Console,Network,Zone,Connection,Address,Owner,MAC,IP,Last seen,Status\n");
@@ -502,7 +502,7 @@ async fn device_events(conn: &DatabaseConnection, mac: &str) -> Result<Vec<views
 /// addresses and History table there reflect sync engine changes (new
 /// leases, DHCP renewals, address records being created/updated/removed)
 /// without a manual reload.
-pub async fn device_history(State(st): State<AppState>, Path(id): Path<u32>) -> Result<axum::Json<serde_json::Value>, JsonError> {
+pub async fn device_history(State(st): State<AppState>, Path(id): Path<i32>) -> Result<axum::Json<serde_json::Value>, JsonError> {
     let dev = device_by_id(&st.conn, id).await?;
     let events = device_events(&st.conn, &dev.mac).await?;
     Ok(axum::Json(serde_json::json!({
@@ -514,7 +514,7 @@ pub async fn device_history(State(st): State<AppState>, Path(id): Path<u32>) -> 
 
 pub async fn device_detail(
     State(st): State<AppState>,
-    Path(id): Path<u32>,
+    Path(id): Path<i32>,
     Query(q): Query<FlashQuery>,
     jar: PrivateCookieJar,
 ) -> Result<Html<String>, HtmlError> {
@@ -671,7 +671,7 @@ pub async fn repair_records(State(st): State<AppState>, jar: PrivateCookieJar) -
     }
 }
 
-pub async fn repair_device_record(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar) -> Result<Response, HtmlError> {
+pub async fn repair_device_record(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar) -> Result<Response, HtmlError> {
     let dev = device_by_id(&st.conn, id).await?;
     let (actor, _) = st.actor(&jar);
     let (flash, success) = match st.engine.repair_device_record(&dev.mac).await {
@@ -701,7 +701,7 @@ pub struct OverrideForm {
 
 pub async fn set_override(
     State(st): State<AppState>,
-    Path(id): Path<u32>,
+    Path(id): Path<i32>,
     jar: PrivateCookieJar,
     headers: HeaderMap,
     Form(form): Form<OverrideForm>,
@@ -725,14 +725,14 @@ pub async fn set_override(
     Ok(redirect_back(&headers, "/", "").into_response())
 }
 
-pub async fn toggle_exclude(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar, headers: HeaderMap) -> Result<Response, HtmlError> {
+pub async fn toggle_exclude(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar, headers: HeaderMap) -> Result<Response, HtmlError> {
     let dev = device_by_id(&st.conn, id).await?;
     let (actor, _) = st.actor(&jar);
     set_excluded(&st, dev.clone(), !dev.excluded, &actor).await?;
     Ok(redirect_back(&headers, "/", "").into_response())
 }
 
-pub async fn toggle_managed(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar, headers: HeaderMap) -> Result<Response, HtmlError> {
+pub async fn toggle_managed(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar, headers: HeaderMap) -> Result<Response, HtmlError> {
     let dev = device_by_id(&st.conn, id).await?;
     let (actor, _) = st.actor(&jar);
     match set_managed(&st, dev.clone(), !dev.managed, &actor).await {
@@ -742,7 +742,7 @@ pub async fn toggle_managed(State(st): State<AppState>, Path(id): Path<u32>, jar
     }
 }
 
-pub async fn forget_device(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar, headers: HeaderMap) -> Result<Response, HtmlError> {
+pub async fn forget_device(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar, headers: HeaderMap) -> Result<Response, HtmlError> {
     let dev = device_by_id(&st.conn, id).await?;
     let (actor, _) = st.actor(&jar);
     forget_one(&st, &dev, &actor).await?;
@@ -762,7 +762,7 @@ pub struct BulkForm {
     #[serde(default)]
     pub action: String,
     #[serde(default, deserialize_with = "csv_ids")]
-    pub ids: Vec<u32>,
+    pub ids: Vec<i32>,
     #[serde(default)]
     pub owner: String,
 }
@@ -777,7 +777,7 @@ pub struct BulkForm {
 /// error from the struct's own deserializer, before the field's type is
 /// even considered. `tables.js`'s bulk-bar submit handler joins the
 /// checked rows' ids into this one field before posting.
-fn csv_ids<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<u32>, D::Error> {
+fn csv_ids<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<i32>, D::Error> {
     let raw = String::deserialize(deserializer)?;
     raw.split(',')
         .map(str::trim)
@@ -848,7 +848,7 @@ mod tests {
     #[tokio::test]
     async fn bulk_form_parses_a_single_selected_id() {
         // Regression test: `serde_urlencoded` can't deserialize a bare
-        // `Vec<u32>` from a form field at all (see `csv_ids`), which used
+        // `Vec<i32>` from a form field at all (see `csv_ids`), which used
         // to surface as "invalid type: string ..., expected a sequence"
         // for exactly one selected device.
         let form = parse_bulk_form("action=assign&owner=alice&ids=426").await;

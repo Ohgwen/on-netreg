@@ -59,7 +59,7 @@ impl AddressMode {
 #[sea_orm(table_name = "devices")]
 pub struct Model {
     #[sea_orm(primary_key)]
-    pub id: u32,
+    pub id: i32,
 
     /// Normalized to lowercase colon-separated form, e.g. aa:bb:cc:dd:ee:ff.
     #[sea_orm(unique, column_type = "String(StringLen::N(17))")]
@@ -86,18 +86,18 @@ pub struct Model {
 
     /// The UnifiController this device was last seen on.
     #[sea_orm(indexed)]
-    pub controller_id: u32,
+    pub controller_id: i32,
 
     /// When set, this device's MAC is a member of an Identity: another MAC
     /// speaks for it in DNS, and this device's own record is intentionally
     /// never created/updated by the sync engine. Denormalized from
     /// IdentityMember for cheap lookups from the dashboard/device pages.
     #[sea_orm(indexed)]
-    pub identity_id: Option<u32>,
+    pub identity_id: Option<i32>,
     /// The UnifiNetwork (VLAN) this device is on, decided by which known
     /// network's subnet contains its address. Nil when no known subnet
     /// contains it.
-    pub network_id: Option<u32>,
+    pub network_id: Option<i32>,
     /// The raw network name as reported by the controller. Display only.
     pub unifi_network_name: String,
 

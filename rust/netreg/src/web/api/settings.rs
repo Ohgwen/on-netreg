@@ -66,7 +66,7 @@ pub struct ControllerBody {
     enabled: bool,
 }
 
-async fn api_controller_by_id(conn: &DatabaseConnection, id: u32) -> Result<unifi_controller::Model, JsonError> {
+async fn api_controller_by_id(conn: &DatabaseConnection, id: i32) -> Result<unifi_controller::Model, JsonError> {
     unifi_controller::Entity::find_by_id(id).one(conn).await.map_err(|e| JsonError(e.into()))?.ok_or_else(|| JsonError(AppError::NotFound("controller not found".into())))
 }
 
@@ -90,7 +90,7 @@ pub async fn add_controller(State(st): State<AppState>, key: MaybeApiKey, Json(b
     Ok((axum::http::StatusCode::CREATED, Json(ctrl)).into_response())
 }
 
-pub async fn edit_controller(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>, Json(body): Json<ControllerBody>) -> Result<Response, JsonError> {
+pub async fn edit_controller(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>, Json(body): Json<ControllerBody>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Admin)?;
     let ctrl = api_controller_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -109,7 +109,7 @@ pub async fn edit_controller(State(st): State<AppState>, key: MaybeApiKey, Path(
     Ok(Json(ctrl).into_response())
 }
 
-pub async fn delete_controller(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>) -> Result<Response, JsonError> {
+pub async fn delete_controller(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Admin)?;
     let ctrl = api_controller_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -119,7 +119,7 @@ pub async fn delete_controller(State(st): State<AppState>, key: MaybeApiKey, Pat
     Ok(Json(serde_json::json!({"status": "ok"})).into_response())
 }
 
-pub async fn test_controller(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>) -> Result<Response, JsonError> {
+pub async fn test_controller(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Admin)?;
     let ctrl = api_controller_by_id(&st.conn, id).await?;
     let password = crate::settings::decrypt(&st.secret_key, &ctrl.password_encrypted).map_err(AppError::Internal)?;
@@ -131,7 +131,7 @@ pub async fn test_controller(State(st): State<AppState>, key: MaybeApiKey, Path(
     Ok(Json(serde_json::json!({"status": "ok"})).into_response())
 }
 
-pub async fn refresh_networks(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>) -> Result<Response, JsonError> {
+pub async fn refresh_networks(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Admin)?;
     let ctrl = api_controller_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -140,7 +140,7 @@ pub async fn refresh_networks(State(st): State<AppState>, key: MaybeApiKey, Path
 }
 
 pub async fn technitium(State(st): State<AppState>) -> Result<Response, JsonError> {
-    let row = technitium_settings::Entity::find_by_id(1u32).one(&st.conn).await.map_err(|e| JsonError(e.into()))?.unwrap_or_default();
+    let row = technitium_settings::Entity::find_by_id(1i32).one(&st.conn).await.map_err(|e| JsonError(e.into()))?.unwrap_or_default();
     Ok(Json(row).into_response())
 }
 

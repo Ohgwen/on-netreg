@@ -43,7 +43,7 @@ impl Engine {
             .all(&self.conn)
             .await
             .context("loading identity members")?;
-        let mut members_by_identity: HashMap<u32, Vec<identity_member::Model>> = HashMap::new();
+        let mut members_by_identity: HashMap<i32, Vec<identity_member::Model>> = HashMap::new();
         let mut member_macs = Vec::with_capacity(members.len());
         for m in members {
             member_macs.push(m.mac.clone());

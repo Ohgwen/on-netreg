@@ -17,11 +17,11 @@ use crate::web::{AppError, AppState, JsonError};
 
 use super::require_scope;
 
-async fn api_identity_by_id(conn: &DatabaseConnection, id: u32) -> Result<identity::Model, JsonError> {
+async fn api_identity_by_id(conn: &DatabaseConnection, id: i32) -> Result<identity::Model, JsonError> {
     identity::Entity::find_by_id(id).one(conn).await.map_err(|e| JsonError(e.into()))?.ok_or_else(|| JsonError(AppError::NotFound("identity not found".into())))
 }
 
-async fn api_member_by_id(conn: &DatabaseConnection, id: u32) -> Result<identity_member::Model, JsonError> {
+async fn api_member_by_id(conn: &DatabaseConnection, id: i32) -> Result<identity_member::Model, JsonError> {
     identity_member::Entity::find_by_id(id).one(conn).await.map_err(|e| JsonError(e.into()))?.ok_or_else(|| JsonError(AppError::NotFound("member not found".into())))
 }
 
@@ -29,7 +29,7 @@ pub async fn list_identities(State(st): State<AppState>, key: MaybeApiKey) -> Re
     require_scope(&key, ApiKeyScope::Read)?;
     let identities = identity::Entity::find().order_by_asc(identity::Column::Name).all(&st.conn).await.map_err(|e| JsonError(e.into()))?;
     let members = identity_member::Entity::find().order_by_asc(identity_member::Column::Priority).all(&st.conn).await.map_err(|e| JsonError(e.into()))?;
-    let mut by_identity: HashMap<u32, Vec<identity_member::Model>> = HashMap::new();
+    let mut by_identity: HashMap<i32, Vec<identity_member::Model>> = HashMap::new();
     for m in members {
         by_identity.entry(m.identity_id).or_default().push(m);
     }
@@ -64,7 +64,7 @@ pub struct EditIdentityBody {
     excluded: bool,
 }
 
-pub async fn edit_identity(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>, Json(body): Json<EditIdentityBody>) -> Result<Response, JsonError> {
+pub async fn edit_identity(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>, Json(body): Json<EditIdentityBody>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Admin)?;
     let ident = api_identity_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -73,7 +73,7 @@ pub async fn edit_identity(State(st): State<AppState>, key: MaybeApiKey, Path(id
     Ok(Json(ident).into_response())
 }
 
-pub async fn delete_identity(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>) -> Result<Response, JsonError> {
+pub async fn delete_identity(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Admin)?;
     let ident = api_identity_by_id(&st.conn, id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -91,7 +91,7 @@ pub struct AddMemberBody {
     label: String,
 }
 
-pub async fn add_identity_member(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>, Json(body): Json<AddMemberBody>) -> Result<Response, JsonError> {
+pub async fn add_identity_member(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>, Json(body): Json<AddMemberBody>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Admin)?;
     let ident = api_identity_by_id(&st.conn, id).await?;
     let mac = macaddr::normalize(&body.mac);
@@ -110,7 +110,7 @@ pub struct EditMemberBody {
     label: String,
 }
 
-pub async fn edit_identity_member(State(st): State<AppState>, key: MaybeApiKey, Path((_id, member_id)): Path<(u32, u32)>, Json(body): Json<EditMemberBody>) -> Result<Response, JsonError> {
+pub async fn edit_identity_member(State(st): State<AppState>, key: MaybeApiKey, Path((_id, member_id)): Path<(i32, i32)>, Json(body): Json<EditMemberBody>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Admin)?;
     let member = api_member_by_id(&st.conn, member_id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
@@ -118,7 +118,7 @@ pub async fn edit_identity_member(State(st): State<AppState>, key: MaybeApiKey, 
     Ok(Json(member).into_response())
 }
 
-pub async fn delete_identity_member(State(st): State<AppState>, key: MaybeApiKey, Path((_id, member_id)): Path<(u32, u32)>) -> Result<Response, JsonError> {
+pub async fn delete_identity_member(State(st): State<AppState>, key: MaybeApiKey, Path((_id, member_id)): Path<(i32, i32)>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Admin)?;
     let member = api_member_by_id(&st.conn, member_id).await?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();

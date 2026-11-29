@@ -165,7 +165,7 @@ pub struct AddressingForm {
 
 pub async fn set_addressing(
     State(st): State<AppState>,
-    Path(id): Path<u32>,
+    Path(id): Path<i32>,
     jar: PrivateCookieJar,
     Form(form): Form<AddressingForm>,
 ) -> Result<Response, HtmlError> {
@@ -180,7 +180,7 @@ pub async fn set_addressing(
     Ok(Redirect::to(&with_flash(&device_url(dev.id), &flash)).into_response())
 }
 
-pub async fn push_name(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar) -> Result<Response, HtmlError> {
+pub async fn push_name(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar) -> Result<Response, HtmlError> {
     let mut dev = device_by_id(&st.conn, id).await?;
     let (actor, _) = st.actor(&jar);
     let name = dev.effective_hostname().to_string();

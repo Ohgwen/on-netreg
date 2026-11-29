@@ -292,7 +292,7 @@ pub struct NetworkRecordView {
     /// The zone the record lives in, passed back on delete; blank for a
     /// reverse record (the server finds its reverse zone).
     pub zone: String,
-    pub device_id: Option<u32>,
+    pub device_id: Option<i32>,
     pub device_name: String,
     /// Names what in netreg publishes this exact record (a device, an
     /// alias, an identity). Such records are kept in step by the sync

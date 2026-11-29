@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 #[sea_orm(table_name = "unifi_controllers")]
 pub struct Model {
     #[sea_orm(primary_key)]
-    pub id: u32,
+    pub id: i32,
 
     #[sea_orm(unique, column_type = "String(StringLen::N(100))")]
     pub name: String,

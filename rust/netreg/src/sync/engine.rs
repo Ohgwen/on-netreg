@@ -507,7 +507,7 @@ fn change_kind_to_action(kind: registry::ChangeKind) -> sync_event::SyncEventAct
 /// pass, every cycle. A device moves to this controller only once it's
 /// actually connected here.
 fn claimable_clients(
-    controller_id: u32,
+    controller_id: i32,
     seen: Vec<NetworkClient>,
     existing: Vec<Device>,
 ) -> (Vec<NetworkClient>, Vec<Device>) {

@@ -65,7 +65,7 @@ pub async fn verify(conn: &DatabaseConnection, raw: &str) -> Result<Option<api_k
 }
 
 /// Permanently deletes an API key by ID.
-pub async fn revoke(conn: &DatabaseConnection, id: u32) -> Result<()> {
+pub async fn revoke(conn: &DatabaseConnection, id: i32) -> Result<()> {
     api_key::Entity::delete_by_id(id).exec(conn).await?;
     Ok(())
 }

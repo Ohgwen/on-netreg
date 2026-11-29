@@ -61,9 +61,9 @@ pub enum SyncEventAction {
 #[sea_orm(table_name = "sync_events")]
 pub struct Model {
     #[sea_orm(primary_key)]
-    pub id: u32,
+    pub id: i32,
 
-    pub device_id: Option<u32>,
+    pub device_id: Option<i32>,
     #[sea_orm(indexed, column_type = "String(StringLen::N(17))")]
     pub mac: String,
 

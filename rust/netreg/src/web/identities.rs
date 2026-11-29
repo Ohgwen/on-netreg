@@ -19,18 +19,18 @@ use crate::web::redirect::with_flash;
 use crate::web::views::{new_identity_view, IdentityView};
 use crate::web::{AppError, AppState, HtmlError, InputError};
 
-async fn identity_by_id(conn: &DatabaseConnection, id: u32) -> Result<identity::Model, AppError> {
+async fn identity_by_id(conn: &DatabaseConnection, id: i32) -> Result<identity::Model, AppError> {
     identity::Entity::find_by_id(id).one(conn).await?.ok_or_else(|| AppError::NotFound("identity not found".into()))
 }
 
-async fn member_by_id(conn: &DatabaseConnection, id: u32) -> Result<identity_member::Model, AppError> {
+async fn member_by_id(conn: &DatabaseConnection, id: i32) -> Result<identity_member::Model, AppError> {
     identity_member::Entity::find_by_id(id).one(conn).await?.ok_or_else(|| AppError::NotFound("member not found".into()))
 }
 
 pub async fn identities(State(st): State<AppState>, Query(q): Query<FlashQuery>, jar: PrivateCookieJar) -> Result<Html<String>, HtmlError> {
     let identities = identity::Entity::find().order_by_asc(identity::Column::Name).all(&st.conn).await?;
     let members = identity_member::Entity::find().order_by_asc(identity_member::Column::Priority).all(&st.conn).await?;
-    let mut by_identity: HashMap<u32, Vec<identity_member::Model>> = HashMap::new();
+    let mut by_identity: HashMap<i32, Vec<identity_member::Model>> = HashMap::new();
     let mut claimed = std::collections::HashSet::new();
     for m in members {
         claimed.insert(m.mac.clone());
@@ -93,7 +93,7 @@ pub struct EditIdentityForm {
     pub excluded: Option<String>,
 }
 
-pub async fn edit_identity(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar, Form(form): Form<EditIdentityForm>) -> Result<Response, HtmlError> {
+pub async fn edit_identity(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar, Form(form): Form<EditIdentityForm>) -> Result<Response, HtmlError> {
     let ident = identity_by_id(&st.conn, id).await?;
     let (actor, _) = st.actor(&jar);
     let override_hostname = if form.override_hostname.is_empty() { None } else { Some(form.override_hostname) };
@@ -113,7 +113,7 @@ pub async fn save_identity(st: &AppState, mut ident: identity::Model, name: &str
     Ok(ident)
 }
 
-pub async fn delete_identity(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar) -> Result<Response, HtmlError> {
+pub async fn delete_identity(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar) -> Result<Response, HtmlError> {
     let ident = identity_by_id(&st.conn, id).await?;
     let (actor, _) = st.actor(&jar);
     remove_identity(&st, ident, &actor).await?;
@@ -142,7 +142,7 @@ pub async fn remove_identity(st: &AppState, ident: identity::Model, actor: &str)
 
     identity_member::Entity::delete_many().filter(identity_member::Column::IdentityId.eq(ident.id)).exec(&st.conn).await?;
     device::Entity::update_many()
-        .col_expr(device::Column::IdentityId, sea_orm::sea_query::Expr::value(sea_orm::Value::from(None::<u32>)))
+        .col_expr(device::Column::IdentityId, sea_orm::sea_query::Expr::value(sea_orm::Value::from(None::<i32>)))
         .filter(device::Column::IdentityId.eq(ident.id))
         .exec(&st.conn)
         .await?;
@@ -162,7 +162,7 @@ pub struct AddMemberForm {
     pub label: String,
 }
 
-pub async fn add_identity_member(State(st): State<AppState>, Path(id): Path<u32>, jar: PrivateCookieJar, Form(form): Form<AddMemberForm>) -> Result<Response, HtmlError> {
+pub async fn add_identity_member(State(st): State<AppState>, Path(id): Path<i32>, jar: PrivateCookieJar, Form(form): Form<AddMemberForm>) -> Result<Response, HtmlError> {
     let ident = identity_by_id(&st.conn, id).await?;
     let (actor, _) = st.actor(&jar);
     let mac = macaddr::normalize(&form.mac);
@@ -216,7 +216,7 @@ pub struct EditMemberForm {
     pub label: String,
 }
 
-pub async fn edit_identity_member(State(st): State<AppState>, Path((_id, member_id)): Path<(u32, u32)>, jar: PrivateCookieJar, Form(form): Form<EditMemberForm>) -> Result<Response, HtmlError> {
+pub async fn edit_identity_member(State(st): State<AppState>, Path((_id, member_id)): Path<(i32, i32)>, jar: PrivateCookieJar, Form(form): Form<EditMemberForm>) -> Result<Response, HtmlError> {
     let member = member_by_id(&st.conn, member_id).await?;
     let (actor, _) = st.actor(&jar);
     let priority: i32 = form.priority.parse().unwrap_or(0);
@@ -235,7 +235,7 @@ pub async fn save_member(st: &AppState, mut member: identity_member::Model, prio
     Ok(member)
 }
 
-pub async fn delete_identity_member(State(st): State<AppState>, Path((_id, member_id)): Path<(u32, u32)>, jar: PrivateCookieJar) -> Result<Response, HtmlError> {
+pub async fn delete_identity_member(State(st): State<AppState>, Path((_id, member_id)): Path<(i32, i32)>, jar: PrivateCookieJar) -> Result<Response, HtmlError> {
     let member = member_by_id(&st.conn, member_id).await?;
     let (actor, _) = st.actor(&jar);
     remove_member(&st, member, &actor).await?;
@@ -248,7 +248,7 @@ pub async fn remove_member(st: &AppState, member: identity_member::Model, actor:
     let mac = member.mac.clone();
     identity_member::Entity::delete_by_id(member.id).exec(&st.conn).await?;
     device::Entity::update_many()
-        .col_expr(device::Column::IdentityId, sea_orm::sea_query::Expr::value(sea_orm::Value::from(None::<u32>)))
+        .col_expr(device::Column::IdentityId, sea_orm::sea_query::Expr::value(sea_orm::Value::from(None::<i32>)))
         .filter(device::Column::Mac.eq(&mac))
         .exec(&st.conn)
         .await?;

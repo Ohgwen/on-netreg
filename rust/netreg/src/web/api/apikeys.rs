@@ -40,7 +40,7 @@ pub async fn create_api_key_handler(State(st): State<AppState>, key: MaybeApiKey
     Ok((axum::http::StatusCode::CREATED, Json(json!({"key": rec, "raw_key": raw}))).into_response())
 }
 
-pub async fn delete_api_key_handler(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<u32>) -> Result<Response, JsonError> {
+pub async fn delete_api_key_handler(State(st): State<AppState>, key: MaybeApiKey, Path(id): Path<i32>) -> Result<Response, JsonError> {
     require_scope(&key, ApiKeyScope::Admin)?;
     let actor = key.0.as_ref().map(|k| k.name.clone()).unwrap_or_default();
     remove_api_key(&st, id, &actor).await?;

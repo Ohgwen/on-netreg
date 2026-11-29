@@ -28,17 +28,17 @@ impl Engine {
             return Ok(());
         }
 
-        let ids: Vec<u32> = aliases.iter().map(|a| a.device_id).collect();
+        let ids: Vec<i32> = aliases.iter().map(|a| a.device_id).collect();
         let devices = device::Entity::find()
             .filter(device::Column::Id.is_in(ids))
             .all(&self.conn)
             .await
             .context("loading alias devices")?;
-        let device_by_id: HashMap<u32, device::Model> = devices.into_iter().map(|d| (d.id, d)).collect();
+        let device_by_id: HashMap<i32, device::Model> = devices.into_iter().map(|d| (d.id, d)).collect();
 
         for a in aliases {
             let mut a: device_alias::ActiveModel = a.into();
-            let device_id: u32 = *a.device_id.as_ref();
+            let device_id: i32 = *a.device_id.as_ref();
             let dev = device_by_id.get(&device_id);
 
             let present = dev.map(|d| d.dns_record_synced && !d.excluded && !d.zone.is_empty()).unwrap_or(false);
