@@ -17,7 +17,7 @@
     <a href="/settings/">Settings</a>{% endif %}
   </nav>
   <div class="user">
-    {% if user %}{{ user }} &middot; <a href="/logout">Log out</a>{% endif %}
+    {% if user %}{% if ldap_enabled %}<a href="/users/{{ user }}">{{ user }}</a>{% else %}{{ user }}{% endif %} &middot; <a href="/logout">Log out</a>{% endif %}
   </div>
 </header>
 <main>
@@ -25,5 +25,6 @@
 </main>
 <script src="/static/forms.js"></script>
 <script src="/static/users.js"></script>
+{% block scripts %}{% endblock %}
 </body>
 </html>

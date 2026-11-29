@@ -5,6 +5,7 @@ mod directory;
 mod freeipa;
 mod macaddr;
 mod netcheck;
+mod oidc_sessions;
 mod registry;
 mod session;
 mod settings;
@@ -185,6 +186,7 @@ fn build_router(state: web::AppState) -> Router {
         .route("/sync/ptr", post(web::devices::repair_ptrs))
         .route("/sync/records", post(web::devices::repair_records))
         .route("/devices/:id", get(web::devices::device_detail))
+        .route("/devices/:id/history", get(web::devices::device_history))
         .route("/devices/:id/repair", post(web::devices::repair_device_record))
         .route("/devices/:id/override", post(web::devices::set_override))
         .route("/devices/:id/addressing", post(web::addressing::set_addressing))
@@ -291,13 +293,26 @@ fn build_router(state: web::AppState) -> Router {
         router = router
             .route("/login", get(web::oidc::login))
             .route("/auth/callback", get(web::oidc::callback))
-            .route("/logout", get(web::oidc::logout));
+            .route("/logout", get(web::oidc::logout))
+            .route("/oidc/frontchannel-logout", get(web::oidc::frontchannel_logout))
+            .route("/oidc/backchannel-logout", post(web::oidc::backchannel_logout));
     }
+
+    // Without an explicit fallback here, `.merge()` leaks api_router's
+    // require_api_key-layered 404 out as the whole app's fallback -- so
+    // any unmatched path anywhere (a typo'd dashboard URL, a misconfigured
+    // OIDC redirect_uri, ...) would come back as a confusing
+    // "missing bearer token" 401 instead of a plain 404.
+    router = router.fallback(not_found);
 
     router
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+async fn not_found() -> impl IntoResponse {
+    (axum::http::StatusCode::NOT_FOUND, "404 page not found")
 }
 
 /// Redirects an unauthenticated dashboard request to /login. A no-op when
@@ -314,6 +329,21 @@ async fn require_session(
     let session = session::Session::from_jar(&jar);
     if !session.authenticated {
         return axum::response::Redirect::to("/login").into_response();
+    }
+    // Only sessions the IdP sent a `sid` for are reachable by front-channel/
+    // back-channel logout (see `oidc_sessions`); for anything else this is
+    // a no-op and behavior stays exactly as before. On a DB error, fail
+    // open (log and let the request through) rather than locking out every
+    // logged-in user over a transient DB hiccup.
+    if let Some(sid) = &session.sid {
+        match oidc_sessions::is_active(&st.conn, sid).await {
+            Ok(false) => {
+                let jar = session::Session::clear(jar);
+                return (jar, axum::response::Redirect::to("/login")).into_response();
+            }
+            Err(e) => tracing::warn!(error = %e, "checking oidc session liveness failed"),
+            Ok(true) => {}
+        }
     }
     next.run(req).await
 }

@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block content %}
-<div class="page-head">
+<div class="page-head" data-device-id="{{ device.id }}">
   <h1 class="mono">{{ device.fqdn }}</h1>
   <span><a href="/register?mac={{ device.mac }}">Edit registration</a> &middot; <a href="/">&larr; Back to devices</a></span>
 </div>
@@ -37,8 +37,8 @@
 <tr><th>Zone</th><td class="mono">{{ device.zone }}{% if device.zone_override %} <span class="badge badge-muted" title="pinned at registration; ignores the network's mapped zone">pinned{% if device.zone != device.zone_override %} → {{ device.zone_override }}{% endif %}</span>{% endif %}</td></tr>
 {% if device.os %}<tr><th>OS</th><td>{{ device.os }}</td></tr>{% endif %}
 {% if device.description %}<tr><th>Description</th><td>{{ device.description }}</td></tr>{% endif %}
-<tr><th>IP address</th><td class="mono">{{ device.ip_address }}</td></tr>
-<tr><th>IPv6 address</th><td class="mono">{% if device.ipv6_address %}{{ device.ipv6_address }}{% else %}<span class="badge badge-muted">none seen</span>{% endif %}</td></tr>
+<tr><th>IP address</th><td class="mono" id="device-ip">{{ device.ip_address }}</td></tr>
+<tr><th>IPv6 address</th><td class="mono" id="device-ipv6">{% if device.ipv6_address %}{{ device.ipv6_address }}{% else %}<span class="badge badge-muted">none seen</span>{% endif %}</td></tr>
 <tr><th>Addressing</th><td>
   {% if device.address_mode == "static" %}<span class="badge badge-muted">static</span>
   {% elif device.is_fixed_ip %}<span class="badge badge-muted">DHCP reserved</span>
@@ -186,7 +186,7 @@
   {% endif %}
 </form>
 
-<div class="section-head"><h2>History</h2></div>
+<div class="section-head"><h2>History</h2> <span class="muted">updates live</span></div>
 <div class="table-wrap">
 <table class="events">
 <thead>
@@ -198,7 +198,7 @@
   <th>Detail</th>
 </tr>
 </thead>
-<tbody>
+<tbody id="device-history-body">
 {% for e in events %}
 <tr class="{% if not e.success %}error{% endif %}">
   <td>{{ e.created_at_display }}</td>
@@ -214,3 +214,4 @@
 </table>
 </div>
 {% endblock %}
+{% block scripts %}<script src="/static/device.js"></script>{% endblock %}

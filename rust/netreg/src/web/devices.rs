@@ -17,7 +17,7 @@ use serde::Deserialize;
 use crate::db::{self, device, identity, sync_event, unifi_controller, unifi_network, SyncEventAction};
 use crate::web::redirect::{redirect_back, same_site_referer, with_flash};
 use crate::web::views::{self, DeviceView};
-use crate::web::{AppError, AppState, HtmlError};
+use crate::web::{AppError, AppState, HtmlError, JsonError};
 
 /// The dashboard's device-list query filters, shared by the HTML dashboard
 /// and the JSON API's device list.
@@ -486,6 +486,32 @@ pub struct FlashQuery {
     pub flash: String,
 }
 
+/// Shared by the device detail page and its live-updating JSON poll
+/// (`device_history`): a device's sync/audit history, newest first.
+async fn device_events(conn: &DatabaseConnection, mac: &str) -> Result<Vec<views::EventView>, AppError> {
+    let events = sync_event::Entity::find()
+        .filter(sync_event::Column::Mac.eq(mac))
+        .order_by_desc(sync_event::Column::CreatedAt)
+        .limit(200)
+        .all(conn)
+        .await?;
+    Ok(events.into_iter().map(views::new_event_view).collect())
+}
+
+/// Polled by the device detail page's JS every few seconds so the IP
+/// addresses and History table there reflect sync engine changes (new
+/// leases, DHCP renewals, address records being created/updated/removed)
+/// without a manual reload.
+pub async fn device_history(State(st): State<AppState>, Path(id): Path<u32>) -> Result<axum::Json<serde_json::Value>, JsonError> {
+    let dev = device_by_id(&st.conn, id).await?;
+    let events = device_events(&st.conn, &dev.mac).await?;
+    Ok(axum::Json(serde_json::json!({
+        "ip_address": dev.ip_address,
+        "ipv6_address": dev.ipv6_address,
+        "events": events,
+    })))
+}
+
 pub async fn device_detail(
     State(st): State<AppState>,
     Path(id): Path<u32>,
@@ -493,13 +519,7 @@ pub async fn device_detail(
     jar: PrivateCookieJar,
 ) -> Result<Html<String>, HtmlError> {
     let dev = device_by_id(&st.conn, id).await?;
-    let events = sync_event::Entity::find()
-        .filter(sync_event::Column::Mac.eq(&dev.mac))
-        .order_by_desc(sync_event::Column::CreatedAt)
-        .limit(200)
-        .all(&st.conn)
-        .await?;
-    let events: Vec<_> = events.into_iter().map(views::new_event_view).collect();
+    let events = device_events(&st.conn, &dev.mac).await?;
 
     let identity_name = match dev.identity_id {
         Some(iid) => identity::Entity::find_by_id(iid).one(&st.conn).await?.map(|i| i.name).unwrap_or_default(),

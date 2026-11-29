@@ -456,11 +456,15 @@ pub async fn save_ldap(State(st): State<AppState>, jar: PrivateCookieJar, Form(f
 pub async fn oauth_page(State(st): State<AppState>, Query(q): Query<FlashQuery>, jar: PrivateCookieJar) -> Result<Html<String>, HtmlError> {
     let row = crate::settings::oidc_display(&st.conn, &st.cfg).await.map_err(AppError::Internal)?;
     let (user, is_admin) = st.actor(&jar);
+    let frontchannel_logout_url = crate::web::oidc::origin_with_path(&row.redirect_url, "/oidc/frontchannel-logout");
+    let backchannel_logout_url = crate::web::oidc::origin_with_path(&row.redirect_url, "/oidc/backchannel-logout");
     let ctx = minijinja::context! {
         title => "Settings · OAuth/OIDC",
         oidc => row,
         oidc_overrides => crate::settings::oidc_overrides(&st.cfg),
         auth_enabled => st.auth_enabled,
+        frontchannel_logout_url => frontchannel_logout_url,
+        backchannel_logout_url => backchannel_logout_url,
         flash => q.flash,
         user => user, is_admin => is_admin, ldap_enabled => st.directory().await.is_some(),
     };

@@ -12,7 +12,7 @@ use crate::settings;
 use crate::technitium::{AddRecordRequest, DeleteRecordRequest, DnsRecord, UpdateRecordRequest};
 use crate::unifi::{Network, NetworkClient};
 
-use super::engine::{DnsClient, Engine, NewDnsClientFn, NewUnifiClientFn, UnifiClient};
+use super::engine::{ip_change_detail, DnsClient, Engine, NewDnsClientFn, NewUnifiClientFn, UnifiClient};
 use super::records::ErrNothingToRepair;
 
 /// Each test gets its own real (tempfile-backed) SQLite database, so state
@@ -289,6 +289,68 @@ async fn run_once_takes_down_and_recreates_record_as_ip_comes_and_goes() {
     assert!(dev.dns_record_synced);
     assert_eq!(dns.add_calls.lock().unwrap().len(), 2);
     assert_eq!(dns.update_calls.lock().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn run_once_logs_ip_change_in_device_history() {
+    let (conn, _tmp) = test_db().await;
+    seed_app_settings(&conn).await;
+    seed_technitium(&conn).await;
+    seed_controller(&conn, "lan.example.com").await;
+
+    let dns = Arc::new(FakeDns::default());
+    let uc = Arc::new(MutableUnifi {
+        clients: StdMutex::new(vec![make_client("10:bb:cc:dd:ee:01", "Laptop", "192.168.1.100")]),
+    });
+    let e = new_test_engine(conn.clone(), dns.clone(), uc.clone());
+    e.run_once().await.unwrap();
+
+    // The client's lease changes to a different address -- the device's
+    // History should say what changed, not just "update".
+    uc.clients.lock().unwrap()[0].ip = "192.168.1.200".into();
+    e.run_once().await.unwrap();
+
+    let events = sync_event::Entity::find()
+        .filter(sync_event::Column::Action.eq(sync_event::SyncEventAction::Update))
+        .all(&conn)
+        .await
+        .unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].detail, "192.168.1.100 \u{2192} 192.168.1.200");
+}
+
+#[test]
+fn ip_change_detail_describes_create_update_delete() {
+    use crate::registry::{Change, ChangeKind};
+
+    let create = Change { kind: ChangeKind::Create, record_type: "A".into(), ip_address: "10.0.0.5".into(), ..Default::default() };
+    assert_eq!(ip_change_detail(&create, ""), "assigned 10.0.0.5");
+
+    let update = Change {
+        kind: ChangeKind::Update,
+        record_type: "A".into(),
+        ip_address: "10.0.0.9".into(),
+        previous_ip_address: "10.0.0.4".into(),
+        ..Default::default()
+    };
+    assert_eq!(ip_change_detail(&update, ""), "10.0.0.4 \u{2192} 10.0.0.9");
+
+    let rename = Change {
+        kind: ChangeKind::Update,
+        record_type: "A".into(),
+        hostname: "new-name".into(),
+        zone: "lan.example.com".into(),
+        ip_address: "10.0.0.9".into(),
+        previous_ip_address: "10.0.0.9".into(),
+        ..Default::default()
+    };
+    assert_eq!(ip_change_detail(&rename, ""), "renamed to new-name.lan.example.com");
+
+    let delete = Change { kind: ChangeKind::Delete, record_type: "AAAA".into(), previous_ip_address: "2001:db8::1".into(), ..Default::default() };
+    assert_eq!(ip_change_detail(&delete, ""), "AAAA: removed 2001:db8::1");
+
+    let failed = Change { kind: ChangeKind::Create, record_type: "A".into(), ip_address: "10.0.0.5".into(), ..Default::default() };
+    assert_eq!(ip_change_detail(&failed, "connection refused"), "assigned 10.0.0.5 (connection refused)");
 }
 
 #[tokio::test]

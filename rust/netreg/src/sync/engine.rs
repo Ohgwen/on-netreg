@@ -449,7 +449,7 @@ impl Engine {
                 success: sea_orm::ActiveValue::Set(apply_err.is_none()),
                 actor: sea_orm::ActiveValue::Set(db::SYSTEM_ACTOR.to_string()),
                 created_at: sea_orm::ActiveValue::Set(Utc::now()),
-                detail: sea_orm::ActiveValue::Set(if change.record_type == "AAAA" && !err_msg.is_empty() { format!("AAAA: {err_msg}") } else { err_msg }),
+                detail: sea_orm::ActiveValue::Set(ip_change_detail(change, &err_msg)),
                 ..Default::default()
             };
             if let Err(e) = event.insert(&self.conn).await {
@@ -465,6 +465,29 @@ impl Engine {
 pub struct ApplyOutcome {
     pub synced: bool,
     pub err_msg: String,
+}
+
+/// Describes what an address-record change did to a device's IP, for the
+/// per-device History table: "assigned 10.0.0.5", "10.0.0.4 → 10.0.0.9", or
+/// "removed 10.0.0.5". AAAA changes get an "AAAA: " prefix so IPv4/IPv6
+/// history stays distinguishable in the same list. A non-empty `err_msg` is
+/// appended in parentheses, so failures still show what was attempted.
+pub(super) fn ip_change_detail(change: &registry::Change, err_msg: &str) -> String {
+    let mut detail = match change.kind {
+        registry::ChangeKind::Create => format!("assigned {}", change.ip_address),
+        registry::ChangeKind::Update if change.ip_address != change.previous_ip_address => {
+            format!("{} \u{2192} {}", change.previous_ip_address, change.ip_address)
+        }
+        registry::ChangeKind::Update => format!("renamed to {}", super::fqdn(&change.hostname, &change.zone)),
+        registry::ChangeKind::Delete => format!("removed {}", change.previous_ip_address),
+    };
+    if change.record_type == "AAAA" {
+        detail = format!("AAAA: {detail}");
+    }
+    if !err_msg.is_empty() {
+        detail = format!("{detail} ({err_msg})");
+    }
+    detail
 }
 
 fn change_kind_to_action(kind: registry::ChangeKind) -> sync_event::SyncEventAction {

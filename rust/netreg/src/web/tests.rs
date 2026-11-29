@@ -352,6 +352,7 @@ async fn pages_render() {
         ("/", "alice a"),
         ("/register", "assign to user"),
         ("/devices/1", "not connected yet"),
+        ("/devices/1/history", "\"ip_address\""),
         ("/users/search?q=al", "[]"),
         ("/users/alice", "alice a"),
         ("/settings/", "default dns zone"),

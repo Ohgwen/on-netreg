@@ -32,6 +32,15 @@
   <label>Redirect URL
     <input type="text" name="redirect_url" value="{{ oidc.redirect_url }}" placeholder="https://netreg.example.com/auth/callback" autocomplete="url" inputmode="url">
   </label>
+  {% if frontchannel_logout_url %}
+  <label>Front-channel logout URL
+    <input type="text" value="{{ frontchannel_logout_url }}" readonly>
+  </label>
+  <label>Back-channel logout URL
+    <input type="text" value="{{ backchannel_logout_url }}" readonly>
+  </label>
+  <p class="hint">Paste these into Authentik's provider config (RP-Initiated Logout) so logging out elsewhere, or an admin ending a session in Authentik, also ends it here. Both are derived from Redirect URL above.</p>
+  {% endif %}
   <label>Scopes
     <input type="text" name="scopes" value="{{ oidc.scopes }}" placeholder="openid, profile, email" autocomplete="off">
   </label>

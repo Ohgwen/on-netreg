@@ -12,6 +12,7 @@ pub mod ipa_host;
 pub mod ipa_user;
 pub mod ldap_settings;
 pub mod migrator;
+pub mod oidc_session;
 pub mod oidc_settings;
 pub mod sync_event;
 pub mod technitium_settings;

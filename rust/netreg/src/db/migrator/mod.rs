@@ -7,6 +7,7 @@ mod m20251121_000004_add_ipv6;
 mod m20251121_000005_freeipa_cache;
 mod m20251121_000006_settings_tables;
 mod m20251121_000007_oauth_settings;
+mod m20251121_000008_oidc_sessions;
 
 pub struct Migrator;
 
@@ -21,6 +22,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20251121_000005_freeipa_cache::Migration),
             Box::new(m20251121_000006_settings_tables::Migration),
             Box::new(m20251121_000007_oauth_settings::Migration),
+            Box::new(m20251121_000008_oidc_sessions::Migration),
         ]
     }
 }

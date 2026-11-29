@@ -79,6 +79,7 @@ pub async fn user_detail(
         flash => q.flash,
         user => user,
         is_admin => is_admin,
+        ldap_enabled => st.directory().await.is_some(),
     };
     Ok(Html(st.templates.render("user", ctx)?))
 }

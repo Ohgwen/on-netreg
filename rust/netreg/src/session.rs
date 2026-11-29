@@ -18,6 +18,19 @@ pub struct Session {
     pub oauth_state: Option<String>,
     #[serde(default)]
     pub pkce_verifier: Option<String>,
+    /// The IdP's `sid` claim, when it sent one -- the key `require_session`
+    /// cross-checks against the `oidc_sessions` table on every request, so
+    /// front-channel/back-channel logout (which revoke by this same `sid`)
+    /// actually ends this browser's session. `None` if the IdP didn't send
+    /// one, in which case this session just isn't reachable by either
+    /// mechanism and falls back to today's cookie-only trust.
+    #[serde(default)]
+    pub sid: Option<String>,
+    /// The raw ID token from login, kept only so local logout can pass it as
+    /// `id_token_hint` to the IdP's end_session_endpoint -- the most widely
+    /// honored way to tell it which SSO session to end.
+    #[serde(default)]
+    pub id_token_hint: Option<String>,
 }
 
 impl Session {
