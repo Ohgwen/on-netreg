@@ -30,7 +30,7 @@ spec:
     spec:
       containers:
         - name: netreg
-          image: ghcr.io/ohgwen/on-netreg:sha-d644072
+          image: ghcr.io/ohgwen/on-netreg:sha-094198f
           imagePullPolicy: IfNotPresent
           env:
             - {name: NETREG_CONFIG, value: /etc/netreg/config.yaml}
