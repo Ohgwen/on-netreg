@@ -16,6 +16,10 @@ pub struct Api {
     pub(super) site: String,
     username: String,
     password: String,
+    /// Also pull in the controller's own infrastructure devices (APs,
+    /// switches, gateways) alongside its clients -- see
+    /// [`Api::fetch_devices`].
+    pub(super) sync_devices: bool,
 
     http: Client,
     state: Mutex<State>,
@@ -40,6 +44,7 @@ impl Api {
             site: cfg.site.clone(),
             username: cfg.username.clone(),
             password: cfg.password.clone(),
+            sync_devices: cfg.sync_devices,
             http,
             state: Mutex::new(State::default()),
         })

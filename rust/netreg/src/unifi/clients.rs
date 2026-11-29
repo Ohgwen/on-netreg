@@ -8,13 +8,16 @@ use serde_json::Value;
 use crate::macaddr;
 
 use super::client::Api;
+use super::devices::merge_devices;
 use super::types::{ApiClient, ApiResponse, NetworkClient};
 
 impl Api {
     /// Returns the current set of known clients, merging the active-client
     /// list (/stat/sta) with the historical known-client list
     /// (/stat/alluser) so devices that are asleep/offline are still
-    /// included. Active clients take precedence for IP/name freshness.
+    /// included. Active clients take precedence for IP/name freshness. When
+    /// the controller has device sync enabled, its adopted infrastructure
+    /// devices (/stat/device) are merged in too.
     pub async fn fetch_clients(&self) -> Result<Vec<NetworkClient>> {
         let active = self
             .fetch(Method::GET, "/stat/sta")
@@ -33,6 +36,13 @@ impl Api {
         for c in active {
             let nc = to_network_client(&c, true);
             by_mac.insert(nc.mac.clone(), nc);
+        }
+
+        // A failure here fails the whole fetch rather than syncing clients
+        // only: reconciling without the devices would treat every one of
+        // them as gone and pull its DNS record.
+        if self.sync_devices {
+            merge_devices(&mut by_mac, self.fetch_devices().await?);
         }
 
         Ok(by_mac.into_values().collect())

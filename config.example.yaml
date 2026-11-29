@@ -17,6 +17,7 @@ unifi:
   password: changeme
   site: default
   insecure_skip_verify: true   # usually needed for a UDM's self-signed cert
+  # sync_devices: true         # also sync APs/switches/gateways to DNS, not just clients
 
 technitium:
   base_url: http://technitium:5380

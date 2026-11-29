@@ -62,6 +62,8 @@ pub struct ControllerBody {
     default_zone: String,
     #[serde(default, rename = "InsecureSkipVerify")]
     insecure_skip_verify: bool,
+    #[serde(default, rename = "SyncDevices")]
+    sync_devices: bool,
     #[serde(default, rename = "Enabled")]
     enabled: bool,
 }
@@ -80,6 +82,7 @@ pub async fn add_controller(State(st): State<AppState>, key: MaybeApiKey, Json(b
         username: Set(body.username),
         site: Set(site),
         insecure_skip_verify: Set(body.insecure_skip_verify),
+        sync_devices: Set(body.sync_devices),
         default_zone: Set(body.default_zone),
         enabled: Set(true),
         ..Default::default()
@@ -102,6 +105,7 @@ pub async fn edit_controller(State(st): State<AppState>, key: MaybeApiKey, Path(
     active.site = Set(body.site);
     active.default_zone = Set(body.default_zone);
     active.insecure_skip_verify = Set(body.insecure_skip_verify);
+    active.sync_devices = Set(body.sync_devices);
     active.enabled = Set(body.enabled);
     let plain = if body.password.is_empty() { None } else { Some(body.password.as_str()) };
     let ctrl = crate::settings::save_controller(&st.conn, &st.secret_key, active, plain).await.map_err(AppError::Internal)?;
@@ -124,7 +128,7 @@ pub async fn test_controller(State(st): State<AppState>, key: MaybeApiKey, Path(
     let ctrl = api_controller_by_id(&st.conn, id).await?;
     let password = crate::settings::decrypt(&st.secret_key, &ctrl.password_encrypted).map_err(AppError::Internal)?;
     let client = crate::unifi::Api::new(&config::UnifiConfig {
-        base_url: ctrl.base_url, username: ctrl.username, password, site: ctrl.site, insecure_skip_verify: ctrl.insecure_skip_verify, poll_interval: Default::default(),
+        base_url: ctrl.base_url, username: ctrl.username, password, site: ctrl.site, insecure_skip_verify: ctrl.insecure_skip_verify, sync_devices: ctrl.sync_devices, poll_interval: Default::default(),
     })
     .map_err(AppError::Internal)?;
     client.fetch_clients().await.map_err(|e| JsonError(AppError::BadGateway(format!("connection failed: {e}"))))?;

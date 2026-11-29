@@ -3,6 +3,7 @@
 
 mod client;
 mod clients;
+mod devices;
 mod networks;
 mod types;
 mod users;

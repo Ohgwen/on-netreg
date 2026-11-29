@@ -144,6 +144,8 @@ pub struct ControllerForm {
     #[serde(default)]
     pub insecure_skip_verify: Option<String>,
     #[serde(default)]
+    pub sync_devices: Option<String>,
+    #[serde(default)]
     pub enabled: Option<String>,
 }
 
@@ -165,6 +167,7 @@ pub async fn add_controller(State(st): State<AppState>, jar: PrivateCookieJar, F
         username: Set(form.username),
         site: Set(site),
         insecure_skip_verify: Set(form.insecure_skip_verify.is_some()),
+        sync_devices: Set(form.sync_devices.is_some()),
         default_zone: Set(form.default_zone),
         enabled: Set(true),
         ..Default::default()
@@ -183,6 +186,7 @@ pub async fn edit_controller(State(st): State<AppState>, Path(id): Path<i32>, ja
     active.username = Set(form.username);
     active.site = Set(form.site);
     active.insecure_skip_verify = Set(form.insecure_skip_verify.is_some());
+    active.sync_devices = Set(form.sync_devices.is_some());
     active.default_zone = Set(form.default_zone);
     active.enabled = Set(form.enabled.is_some());
     save_controller(&st, active, &form.password, "updated", &actor).await?;
@@ -206,6 +210,7 @@ async fn controller_client(st: &AppState, ctrl: &unifi_controller::Model) -> Res
         password,
         site: ctrl.site.clone(),
         insecure_skip_verify: ctrl.insecure_skip_verify,
+        sync_devices: ctrl.sync_devices,
         poll_interval: Default::default(),
     })
     .map_err(AppError::Internal)

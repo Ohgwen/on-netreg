@@ -114,6 +114,9 @@ pub struct UnifiConfig {
     pub password: String,
     pub site: String,
     pub insecure_skip_verify: bool,
+    /// Also sync the controller's own infrastructure devices (APs,
+    /// switches, gateways) to DNS, not just its clients.
+    pub sync_devices: bool,
     #[serde(with = "duration_secs")]
     pub poll_interval: Duration,
 }
@@ -188,6 +191,7 @@ impl Default for Config {
                 password: String::new(),
                 site: "default".into(),
                 insecure_skip_verify: false,
+                sync_devices: false,
                 poll_interval: Duration::from_secs(60),
             },
             technitium: TechnitiumConfig {
@@ -398,6 +402,7 @@ fn apply_env_overrides(cfg: &mut Config) {
         "NETREG_UNIFI_INSECURE_SKIP_VERIFY",
         &mut cfg.unifi.insecure_skip_verify,
     );
+    b("NETREG_UNIFI_SYNC_DEVICES", &mut cfg.unifi.sync_devices);
     dur("NETREG_UNIFI_POLL_INTERVAL", &mut cfg.unifi.poll_interval);
 
     s("NETREG_TECHNITIUM_BASE_URL", &mut cfg.technitium.base_url);

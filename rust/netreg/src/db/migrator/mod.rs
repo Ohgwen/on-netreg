@@ -8,6 +8,7 @@ mod m20251121_000005_freeipa_cache;
 mod m20251121_000006_settings_tables;
 mod m20251121_000007_oauth_settings;
 mod m20251121_000008_oidc_sessions;
+mod m20261129_000009_controller_sync_devices;
 
 pub struct Migrator;
 
@@ -23,6 +24,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20251121_000006_settings_tables::Migration),
             Box::new(m20251121_000007_oauth_settings::Migration),
             Box::new(m20251121_000008_oidc_sessions::Migration),
+            Box::new(m20261129_000009_controller_sync_devices::Migration),
         ]
     }
 }

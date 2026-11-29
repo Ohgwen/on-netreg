@@ -26,6 +26,7 @@
     <label>Site <input type="text" name="site" value="{{ c.site }}" autocomplete="off"></label>
     <label>Default zone <input type="text" name="default_zone" list="zone-options" value="{{ c.default_zone }}" placeholder="lan.example.com" autocomplete="off"></label>
     <label class="checkbox"><input type="checkbox" name="insecure_skip_verify" {% if c.insecure_skip_verify %}checked{% endif %}> Skip TLS verification (usually needed for a UDM's self-signed cert)</label>
+    <label class="checkbox"><input type="checkbox" name="sync_devices" {% if c.sync_devices %}checked{% endif %}> Sync UniFi devices (APs, switches, gateways) to DNS, not just clients</label>
     <label class="checkbox"><input type="checkbox" name="enabled" {% if c.enabled %}checked{% endif %}> Enabled</label>
     <div class="actions">
       <button type="submit">Save</button>
@@ -78,6 +79,7 @@
   <label>Site <input type="text" name="site" placeholder="default" autocomplete="off"></label>
   <label>Default zone <input type="text" name="default_zone" list="zone-options" placeholder="lan.example.com" autocomplete="off"></label>
   <label class="checkbox"><input type="checkbox" name="insecure_skip_verify"> Skip TLS verification (usually needed for a UDM's self-signed cert)</label>
+  <label class="checkbox"><input type="checkbox" name="sync_devices"> Sync UniFi devices (APs, switches, gateways) to DNS, not just clients</label>
   <div class="actions">
     <button type="submit">Add controller</button>
   </div>

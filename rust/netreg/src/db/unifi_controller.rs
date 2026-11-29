@@ -18,6 +18,9 @@ pub struct Model {
     pub password_encrypted: String,
     pub site: String,
     pub insecure_skip_verify: bool,
+    /// Also sync this controller's own infrastructure devices (APs,
+    /// switches, gateways) to DNS, not just its clients.
+    pub sync_devices: bool,
 
     /// Used for any client whose network has no explicit UnifiNetwork::zone
     /// mapping.

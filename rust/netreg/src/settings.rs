@@ -120,6 +120,7 @@ pub async fn load_controllers(
                 username: Set(cfg.unifi.username.clone()),
                 site: Set(cfg.unifi.site.clone()),
                 insecure_skip_verify: Set(cfg.unifi.insecure_skip_verify),
+                sync_devices: Set(cfg.unifi.sync_devices),
                 default_zone: Set(cfg.technitium.zone.clone()),
                 enabled: Set(true),
                 created_at: Set(now),
@@ -151,6 +152,7 @@ pub async fn load_controllers(
                 password,
                 site: overlay(&default_cfg.unifi.site, cfg.unifi.site.clone(), row.site),
                 insecure_skip_verify: overlay(&default_cfg.unifi.insecure_skip_verify, cfg.unifi.insecure_skip_verify, row.insecure_skip_verify),
+                sync_devices: overlay(&default_cfg.unifi.sync_devices, cfg.unifi.sync_devices, row.sync_devices),
                 poll_interval: Default::default(),
             }
         } else {
@@ -160,6 +162,7 @@ pub async fn load_controllers(
                 password,
                 site: row.site,
                 insecure_skip_verify: row.insecure_skip_verify,
+                sync_devices: row.sync_devices,
                 poll_interval: Default::default(),
             }
         };
@@ -645,6 +648,9 @@ pub fn controller_overrides(cfg: &Config) -> Vec<&'static str> {
     if c.insecure_skip_verify != d.insecure_skip_verify {
         out.push("Skip TLS verification");
     }
+    if c.sync_devices != d.sync_devices {
+        out.push("Sync UniFi devices");
+    }
     out
 }
 
@@ -791,6 +797,7 @@ pub async fn controllers_display(conn: &DatabaseConnection, cfg: &Config) -> Res
                 username: overlay(&d.username, cfg.unifi.username.clone(), row.username),
                 site: overlay(&d.site, cfg.unifi.site.clone(), row.site),
                 insecure_skip_verify: overlay(&d.insecure_skip_verify, cfg.unifi.insecure_skip_verify, row.insecure_skip_verify),
+                sync_devices: overlay(&d.sync_devices, cfg.unifi.sync_devices, row.sync_devices),
                 ..row
             }
         })
@@ -888,6 +895,7 @@ pub async fn seed_from_config(
             username: Set(cfg.unifi.username.clone()),
             site: Set(cfg.unifi.site.clone()),
             insecure_skip_verify: Set(cfg.unifi.insecure_skip_verify),
+            sync_devices: Set(cfg.unifi.sync_devices),
             default_zone: Set(cfg.technitium.zone.clone()),
             enabled: Set(true),
             created_at: Set(now),
