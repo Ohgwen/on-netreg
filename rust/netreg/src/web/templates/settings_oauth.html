@@ -1,0 +1,61 @@
+{% extends "layout.html" %}
+{% block content %}
+<h1>Settings</h1>
+<nav class="subnav">
+  <a href="/settings/">General</a>
+  <a href="/settings/networks">Networks</a>
+  <a href="/settings/controllers">UniFi Controllers</a>
+  <a href="/settings/technitium">Technitium</a>
+  <a href="/settings/ldap">LDAP/FreeIPA</a>
+  <a href="/settings/oauth" class="active">OAuth/OIDC</a>
+  <a href="/settings/zones">Zones</a>
+  <a href="/settings/identities">Identities</a>
+  <a href="/settings/api-keys">API Keys</a>
+</nav>
+{% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+
+<form method="post" action="/settings/oauth" class="card form-grid">
+  {% if oidc_overrides %}<p class="hint"><span class="badge badge-warn">config.yaml override</span> {{ oidc_overrides|join(", ") }} {{ "is" if oidc_overrides|length == 1 else "are" }} set in config.yaml/env and can't be changed here.</p>{% endif %}
+  {% if not auth_enabled %}<p class="hint">Authentication is currently <strong>disabled</strong> (<code>server.auth_enabled: false</code>, config.yaml-only) -- every visitor has full access and none of this is in effect. Set it to <code>true</code> and restart to turn OIDC login on.</p>{% endif %}
+  <p class="hint">Changing any field below (except Groups claim/Admin group, which are read fresh on every login) only takes effect after a restart -- the OIDC client is built once at startup from a provider-discovery call.</p>
+
+  <label>Issuer URL
+    <input type="text" name="issuer_url" value="{{ oidc.issuer_url }}" placeholder="https://idp.example.com" autocomplete="url" inputmode="url">
+  </label>
+  <label>Client ID
+    <input type="text" name="client_id" value="{{ oidc.client_id }}" autocomplete="off">
+  </label>
+  <label>Client secret
+    <input type="password" name="client_secret" placeholder="(unchanged)" autocomplete="new-password">
+  </label>
+  <p class="hint">Leave blank to keep the currently stored secret. Blank on a provider that uses PKCE with no client secret.</p>
+  <label>Redirect URL
+    <input type="text" name="redirect_url" value="{{ oidc.redirect_url }}" placeholder="https://netreg.example.com/auth/callback" autocomplete="url" inputmode="url">
+  </label>
+  {% if frontchannel_logout_url %}
+  <label>Front-channel logout URL
+    <input type="text" value="{{ frontchannel_logout_url }}" readonly>
+  </label>
+  <label>Back-channel logout URL
+    <input type="text" value="{{ backchannel_logout_url }}" readonly>
+  </label>
+  <p class="hint">Paste these into Authentik's provider config (RP-Initiated Logout) so logging out elsewhere, or an admin ending a session in Authentik, also ends it here. Both are derived from Redirect URL above.</p>
+  {% endif %}
+  <label>Scopes
+    <input type="text" name="scopes" value="{{ oidc.scopes }}" placeholder="openid, profile, email" autocomplete="off">
+  </label>
+  <p class="hint">Comma- or space-separated.</p>
+
+  <h2>Settings access</h2>
+  <label>Groups claim
+    <input type="text" name="groups_claim" value="{{ oidc.groups_claim }}" placeholder="groups" autocomplete="off">
+  </label>
+  <p class="hint">The ID token claim holding the user's group memberships.</p>
+  <label>Admin group
+    <input type="text" name="admin_group" value="{{ oidc.admin_group }}" placeholder="(blank: every signed-in user is admin)" autocomplete="off">
+  </label>
+  <p class="hint">The group name that grants Settings access. Read fresh on every login -- no restart needed for this one.</p>
+
+  <button type="submit">Save</button>
+</form>
+{% endblock %}

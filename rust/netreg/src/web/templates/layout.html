@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f1115">
+<title>{{ title }} · ON-Netreg</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">ON-Netreg</div>
+  <nav>
+    <a href="/">Devices</a>
+    <a href="/events">Sync Log</a>
+    {% if is_admin %}<a href="/settings/networks">Networks</a>
+    <a href="/settings/">Settings</a>{% endif %}
+  </nav>
+  <div class="user">
+    {% if user %}{% if ldap_enabled %}<a href="/users/{{ user }}">{{ user }}</a>{% else %}{{ user }}{% endif %} &middot; <a href="/logout">Log out</a>{% endif %}
+  </div>
+</header>
+<main>
+{% block content %}{% endblock %}
+</main>
+<script src="/static/forms.js"></script>
+<script src="/static/users.js"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

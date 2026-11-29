@@ -1,0 +1,106 @@
+{% extends "layout.html" %}
+{% block content %}
+<h1>Settings</h1>
+<nav class="subnav">
+  <a href="/settings/">General</a>
+  <a href="/settings/networks">Networks</a>
+  <a href="/settings/controllers">UniFi Controllers</a>
+  <a href="/settings/technitium">Technitium</a>
+  <a href="/settings/ldap">LDAP/FreeIPA</a>
+  <a href="/settings/oauth">OAuth/OIDC</a>
+  <a href="/settings/zones">Zones</a>
+  <a href="/settings/identities" class="active">Identities</a>
+  <a href="/settings/api-keys">API Keys</a>
+</nav>
+{% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+
+<p class="empty">An identity groups several MAC addresses (e.g. a laptop's WiFi and VPN adapters) under one DNS record. Whichever member is currently up backs the record, tried in priority order (lower number first).</p>
+
+<datalist id="zone-options">{% for z in zone_names %}<option value="{{ z }}">{% endfor %}</datalist>
+<datalist id="unclaimed-macs">{% for m in unclaimed_macs %}<option value="{{ m }}">{% endfor %}</datalist>
+
+{% for i in identity_views %}
+<div class="card">
+  <form method="post" action="/settings/identities/{{ i.id }}" class="form-grid">
+    <label>Name <input type="text" name="name" value="{{ i.name }}" required autocomplete="off"></label>
+    <label>Override hostname <input type="text" name="override_hostname" value="{{ i.override_value }}" placeholder="(use name)" autocomplete="off"></label>
+    <label>Zone <input type="text" name="zone" list="zone-options" value="{{ i.zone }}" required autocomplete="off"></label>
+    <label class="checkbox"><input type="checkbox" name="excluded" {% if i.excluded %}checked{% endif %}> Excluded from DNS sync</label>
+    <div class="actions">
+      <button type="submit">Save</button>
+    </div>
+  </form>
+  <div class="actions">
+    <form method="post" action="/settings/identities/{{ i.id }}/delete" class="inline" onsubmit="return confirm('Delete this identity and remove its DNS record? Member devices go back to syncing individually.');"><button type="submit" class="danger">Delete</button></form>
+  </div>
+
+  <table class="detail">
+  <tbody>
+  <tr><th>Active member</th><td class="mono">{% if i.active_mac %}{{ i.active_mac }}{% else %}<span class="badge badge-muted">none</span>{% endif %}</td></tr>
+  <tr><th>IP address</th><td class="mono">{{ i.ip_address }}</td></tr>
+  <tr><th>Synced</th><td>
+    {% if i.excluded %}<span class="badge badge-muted">excluded</span>
+    {% elif i.dns_record_synced %}<span class="badge badge-ok">synced</span>
+    {% else %}<span class="badge badge-error" title="{{ i.last_sync_error }}">error</span>{% endif %}
+  </td></tr>
+  <tr><th>Last verified (dig)</th><td>
+    {% if i.last_verified_at_display %}{{ i.last_verified_at_display }}
+      {% if i.last_verify_error %}<span class="badge badge-error" title="{{ i.last_verify_error }}">mismatch</span>{% else %}<span class="badge badge-ok">resolved ok</span>{% endif %}
+    {% else %}<span class="badge badge-muted">not yet verified</span>{% endif %}
+  </td></tr>
+  </tbody>
+  </table>
+
+  <h2>Members</h2>
+  <div class="table-wrap">
+  <table class="devices">
+  <thead><tr><th>Priority</th><th>MAC</th><th>Label</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+  <tbody>
+  {% for m in i.members %}
+  <tr>
+    <td>
+      <form id="member-{{ m.id }}" method="post" action="/settings/identities/{{ i.id }}/members/{{ m.id }}"></form>
+      <label class="visually-hidden" for="priority-{{ m.id }}">Priority for {{ m.mac }}</label>
+      <input type="number" id="priority-{{ m.id }}" name="priority" value="{{ m.priority }}" form="member-{{ m.id }}" min="0" max="999" style="width:5em">
+    </td>
+    <td class="mono">{{ m.mac }}</td>
+    <td>
+      <label class="visually-hidden" for="label-{{ m.id }}">Label for {{ m.mac }}</label>
+      <input type="text" id="label-{{ m.id }}" name="label" value="{{ m.label }}" form="member-{{ m.id }}" placeholder="e.g. Office WiFi, VPN" autocomplete="off" maxlength="100">
+      <button type="submit" form="member-{{ m.id }}">Save</button>
+    </td>
+    <td>
+      <form method="post" action="/settings/identities/{{ i.id }}/members/{{ m.id }}/delete" class="inline"><button type="submit" class="danger">Remove</button></form>
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="4" class="empty">No members yet -- add a MAC address below.</td></tr>
+  {% endfor %}
+  </tbody>
+  </table>
+  </div>
+
+  <form method="post" action="/settings/identities/{{ i.id }}/members" class="form-grid">
+    <label>MAC address
+      <input type="text" name="mac" list="unclaimed-macs" placeholder="aa:bb:cc:dd:ee:ff" required autocomplete="off">
+    </label>
+    <label>Priority <input type="number" name="priority" value="0" style="width:5em"></label>
+    <label>Label <input type="text" name="label" placeholder="e.g. Office WiFi, VPN" autocomplete="off"></label>
+    <div class="actions">
+      <button type="submit">Add member</button>
+    </div>
+  </form>
+</div>
+{% else %}
+<p class="empty">No identities configured yet -- create one below.</p>
+{% endfor %}
+
+<div class="section-head"><h2>Create an identity</h2></div>
+<form method="post" action="/settings/identities" class="card form-grid">
+  <label>Name <input type="text" name="name" placeholder="laptop" required autocomplete="off"></label>
+  <label>Zone <input type="text" name="zone" list="zone-options" placeholder="roam.example.com" required autocomplete="off"></label>
+  <div class="actions">
+    <button type="submit">Create identity</button>
+  </div>
+</form>
+{% endblock %}

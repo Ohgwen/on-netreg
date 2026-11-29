@@ -1,0 +1,130 @@
+{% extends "layout.html" %}
+
+{% macro records_table(records, network_id, show_all, empty) %}
+<div class="table-wrap">
+<table class="devices">
+<thead><tr><th>Name</th><th>Type</th><th>Value</th><th>TTL</th><th>Device</th><th>Last modified</th><th>Last used</th><th>Comments</th><th></th></tr></thead>
+<tbody>
+{% for rec in records %}
+<tr{% if rec.disabled %} class="excluded"{% endif %}>
+  <td class="mono">{{ rec.name }}</td>
+  <td>{{ rec.type }}{% if rec.disabled %} <span class="badge badge-muted">disabled</span>{% endif %}</td>
+  <td class="mono">{{ rec.value }}</td>
+  <td>{{ rec.ttl }}</td>
+  <td>{% if rec.device_id %}<a href="/devices/{{ rec.device_id }}">{{ rec.device_name }}</a>{% endif %}</td>
+  <td>{{ rec.modified_display|default("") }}</td>
+  <td>{% if rec.last_used_display %}{{ rec.last_used_display }}{% else %}<span class="muted">never</span>{% endif %}</td>
+  <td>{{ rec.comments }}</td>
+  <td>
+    {% if rec.managed_by %}<span class="badge badge-muted" title="kept in step by the sync engine">{{ rec.managed_by }}</span>
+    {% elif rec.deletable %}
+    <form method="post" action="/settings/networks/{{ network_id }}/records/delete" class="inline" onsubmit="return confirm('Delete this record from the DNS server?');">
+      <input type="hidden" name="name" value="{{ rec.name }}">
+      <input type="hidden" name="type" value="{{ rec.type }}">
+      <input type="hidden" name="value" value="{{ rec.value }}">
+      <input type="hidden" name="zone" value="{{ rec.zone }}">
+      {% if show_all %}<input type="hidden" name="all" value="1">{% endif %}
+      <button type="submit" class="danger" aria-label="Delete {{ rec.type }} record {{ rec.name }}">Delete</button>
+    </form>
+    {% endif %}
+  </td>
+</tr>
+{% else %}
+<tr><td colspan="9" class="empty">{{ empty }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% endmacro %}
+
+{% block content %}
+{% set n = page.network %}
+<div class="page-head">
+  <h1>{{ n.name }} <span class="mono muted">{{ n.ip_subnet }}</span></h1>
+  <span><a href="/settings/networks">&larr; All networks</a></span>
+</div>
+{% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+
+<datalist id="zone-options">{% for z in page.zone_names %}<option value="{{ z }}">{% endfor %}</datalist>
+
+<div class="card">
+<table class="detail">
+<tbody>
+<tr><th>Source</th><td>{% if n.manual %}Added in netreg{% else %}Imported from UniFi · {{ n.controller_name }}{% endif %}</td></tr>
+<tr><th>Zone</th><td class="mono">{% if n.effective_zone %}{{ n.effective_zone }}{% else %}<span class="badge badge-muted">none</span>{% endif %}{% if n.zone_source != "network" %} <span class="badge badge-muted">{{ n.zone_source }}</span>{% endif %}</td></tr>
+<tr><th>DHCP lease</th><td>{% if n.dhcp_lease_display %}{{ n.dhcp_lease_display }}{% else %}<span class="muted">unknown</span>{% endif %}</td></tr>
+<tr><th>Devices</th><td>{{ page.devices|length }}</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="section-head"><h2>Settings</h2></div>
+<form method="post" action="/settings/networks/{{ n.id }}" class="card form-grid">
+  {% if n.manual %}
+  <label>Name <input type="text" name="name" value="{{ n.name }}" required autocomplete="off"></label>
+  <label>Subnet <input type="text" name="subnet" value="{{ n.ip_subnet }}" required autocomplete="off" spellcheck="false"></label>
+  <label>VLAN <input type="number" name="vlan" min="0" max="4094" value="{% if n.vlan %}{{ n.vlan }}{% endif %}"></label>
+  <label>DHCP lease time (hours) <input type="number" name="lease_hours" min="0" step="any" value="{{ n.lease_hours_display|default("") }}"></label>
+  {% else %}
+  <p class="hint">Name, subnet, VLAN and lease time come from UniFi and refresh on every sync. Only the zone is set here.</p>
+  {% endif %}
+  <label>Zone <input type="text" name="zone" list="zone-options" value="{{ n.zone }}" placeholder="(default zone)" autocomplete="off" spellcheck="false"></label>
+  <div class="actions"><button type="submit">Save</button></div>
+</form>
+{% if n.manual %}
+<form method="post" action="/settings/networks/{{ n.id }}/delete" class="inline" onsubmit="return confirm('Delete this network? Its devices are re-placed by subnet on the next sync.');">
+  <button type="submit" class="danger">Delete network</button>
+</form>
+{% endif %}
+
+<div class="section-head">
+  <h2>DNS records{% if page.zone %} <span class="mono muted">{{ page.zone }}</span>{% endif %}</h2>
+  {% if page.zone %}{% if page.show_all %}<a href="/settings/networks/{{ n.id }}">Only this subnet</a>{% else %}<a href="/settings/networks/{{ n.id }}?all=1">Whole zone</a>{% endif %}{% endif %}
+</div>
+{% if page.records_error %}<p class="flash" role="status">{{ page.records_error }}</p>{% endif %}
+{{ records_table(page.forward, n.id, page.show_all, "No records in this subnet.") }}
+
+<div class="section-head"><h2>Reverse records (PTR)</h2></div>
+{% if page.reverse_error %}<p class="hint">{{ page.reverse_error }}</p>{% else %}
+{{ records_table(page.reverse, n.id, page.show_all, "No PTR records for this subnet.") }}
+{% endif %}
+
+<div class="section-head"><h2>Add a record</h2></div>
+<form method="post" action="/settings/networks/{{ n.id }}/records" class="card form-grid">
+  <label>Type
+    <select name="type">
+      <option value="A">A</option>
+      <option value="AAAA">AAAA</option>
+      <option value="CNAME">CNAME</option>
+      <option value="TXT">TXT</option>
+      <option value="PTR">PTR</option>
+    </select>
+  </label>
+  <label>Name <input type="text" name="name" placeholder="host  (for PTR: the IP address)" autocomplete="off" spellcheck="false"></label>
+  <label>Value <input type="text" name="value" placeholder="10.0.20.5 / target.example.com / text" required autocomplete="off" spellcheck="false"></label>
+  <label>TTL (seconds) <input type="number" name="ttl" min="0" placeholder="(server default)"></label>
+  <label class="checkbox"><input type="checkbox" name="ptr"> Also create the PTR record (A/AAAA)</label>
+  <p class="hint">Names are relative to {% if page.zone %}<span class="mono">{{ page.zone }}</span>{% else %}the network's zone{% endif %}; use @ for the zone itself. An A record's address must be inside {{ n.ip_subnet }}.</p>
+  <div class="actions"><button type="submit">Add record</button></div>
+</form>
+
+<div class="section-head"><h2>Devices on this network</h2></div>
+<div class="table-wrap">
+<table class="devices">
+<thead><tr><th>Hostname</th><th>IP</th><th>MAC</th><th>Zone</th><th>UniFi reports</th></tr></thead>
+<tbody>
+{% for d in page.devices %}
+<tr>
+  <td><a href="/devices/{{ d.id }}">{{ d.effective_hostname }}</a></td>
+  <td class="mono">{{ d.ip_address }}</td>
+  <td class="mono">{{ d.mac }}</td>
+  <td class="mono">{{ d.zone }}</td>
+  <td>{{ d.unifi_network_name }}{% if d.unifi_network_name and d.unifi_network_name != n.name %} <span class="badge badge-warn" title="UniFi's label disagrees with the device's subnet; the subnet wins">differs</span>{% endif %}</td>
+</tr>
+{% else %}
+<tr><td colspan="5" class="empty">No devices have an address in this subnet.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% endblock %}

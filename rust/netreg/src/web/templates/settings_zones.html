@@ -1,0 +1,53 @@
+{% extends "layout.html" %}
+{% block content %}
+<h1>Settings</h1>
+<nav class="subnav">
+  <a href="/settings/">General</a>
+  <a href="/settings/networks">Networks</a>
+  <a href="/settings/controllers">UniFi Controllers</a>
+  <a href="/settings/technitium">Technitium</a>
+  <a href="/settings/ldap">LDAP/FreeIPA</a>
+  <a href="/settings/oauth">OAuth/OIDC</a>
+  <a href="/settings/zones" class="active">Zones</a>
+  <a href="/settings/identities">Identities</a>
+  <a href="/settings/api-keys">API Keys</a>
+</nav>
+{% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+
+<div class="table-wrap">
+<table class="devices">
+<thead>
+<tr><th>Zone</th><th>Type</th><th>Status</th></tr>
+</thead>
+<tbody>
+{% for z in zones %}
+<tr>
+  <td class="mono">{{ z.name }}</td>
+  <td>{{ z.type }}</td>
+  <td>{% if z.disabled %}<span class="badge badge-muted">disabled</span>{% else %}<span class="badge badge-ok">active</span>{% endif %}</td>
+</tr>
+{% else %}
+<tr><td colspan="3" class="empty">No zones found -- check the Technitium connection under Settings, or create one below.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+
+<div class="section-head"><h2>Create a zone</h2></div>
+<form method="post" action="/settings/zones/create" class="card form-grid">
+  <label>Zone name
+    <input type="text" name="zone" placeholder="iot.example.com" required autocomplete="off">
+  </label>
+  <label>Type
+    <select name="type">
+      <option value="Primary">Primary</option>
+      <option value="Forwarder">Forwarder</option>
+      <option value="SecondaryZone">Secondary</option>
+      <option value="Stub">Stub</option>
+    </select>
+  </label>
+  <div class="actions">
+    <button type="submit">Create zone</button>
+  </div>
+</form>
+{% endblock %}

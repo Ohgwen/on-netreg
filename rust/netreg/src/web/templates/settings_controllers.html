@@ -1,0 +1,85 @@
+{% extends "layout.html" %}
+{% block content %}
+<h1>Settings</h1>
+<nav class="subnav">
+  <a href="/settings/">General</a>
+  <a href="/settings/controllers" class="active">UniFi Controllers</a>
+  <a href="/settings/technitium">Technitium</a>
+  <a href="/settings/ldap">LDAP/FreeIPA</a>
+  <a href="/settings/oauth">OAuth/OIDC</a>
+  <a href="/settings/zones">Zones</a>
+  <a href="/settings/identities">Identities</a>
+  <a href="/settings/api-keys">API Keys</a>
+</nav>
+{% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+
+<datalist id="zone-options">{% for z in zone_names %}<option value="{{ z }}">{% endfor %}</datalist>
+
+{% for c in controller_views %}
+<div class="card">
+  {% if c.overrides %}<p class="hint"><span class="badge badge-warn">config.yaml override</span> {{ c.overrides|join(", ") }} {{ "is" if c.overrides|length == 1 else "are" }} set in config.yaml/env and can't be changed here.</p>{% endif %}
+  <form method="post" action="/settings/controllers/{{ c.id }}" class="form-grid">
+    <label>Name <input type="text" name="name" value="{{ c.name }}" required autocomplete="off"></label>
+    <label>Base URL <input type="text" name="base_url" value="{{ c.base_url }}" placeholder="https://192.168.1.1" required autocomplete="url" inputmode="url"></label>
+    <label>Username <input type="text" name="username" value="{{ c.username }}" autocomplete="username"></label>
+    <label>Password <input type="password" name="password" placeholder="(unchanged)" autocomplete="current-password"></label>
+    <label>Site <input type="text" name="site" value="{{ c.site }}" autocomplete="off"></label>
+    <label>Default zone <input type="text" name="default_zone" list="zone-options" value="{{ c.default_zone }}" placeholder="lan.example.com" autocomplete="off"></label>
+    <label class="checkbox"><input type="checkbox" name="insecure_skip_verify" {% if c.insecure_skip_verify %}checked{% endif %}> Skip TLS verification (usually needed for a UDM's self-signed cert)</label>
+    <label class="checkbox"><input type="checkbox" name="enabled" {% if c.enabled %}checked{% endif %}> Enabled</label>
+    <div class="actions">
+      <button type="submit">Save</button>
+    </div>
+  </form>
+  <div class="actions">
+    <form method="post" action="/settings/controllers/{{ c.id }}/test" class="inline"><button type="submit">Test connection</button></form>
+    <form method="post" action="/settings/controllers/{{ c.id }}/refresh-networks" class="inline"><button type="submit">Refresh networks</button></form>
+    <form method="post" action="/settings/controllers/{{ c.id }}/delete" class="inline" onsubmit="return confirm('Delete this controller? Its devices will stop syncing.');"><button type="submit" class="danger">Delete</button></form>
+  </div>
+
+  <h2>Networks</h2>
+  <div class="table-wrap">
+  <table class="devices">
+  <thead><tr><th>Name</th><th>VLAN</th><th>Subnet</th><th>Zone</th><th>Assign zone</th></tr></thead>
+  <tbody>
+  {% for n in c.networks %}
+  <tr>
+    <td><a href="/settings/networks/{{ n.id }}">{{ n.name }}</a></td>
+    <td>{{ n.vlan }}</td>
+    <td class="mono">{{ n.ip_subnet }}</td>
+    <td class="mono">{% if n.zone %}{{ n.zone }}{% else %}<span class="badge badge-muted">controller default</span>{% endif %}</td>
+    <td>
+      <form method="post" action="/settings/networks/{{ n.id }}/zone" class="inline">
+        <label class="visually-hidden" for="zone-{{ n.id }}">Zone for {{ n.name }}</label>
+        <input type="text" id="zone-{{ n.id }}" name="zone" list="zone-options" value="{{ n.zone }}" placeholder="(controller default)" autocomplete="off">
+        <label class="visually-hidden" for="new-zone-{{ n.id }}">New zone for {{ n.name }}</label>
+        <input type="text" id="new-zone-{{ n.id }}" name="new_zone" placeholder="or create new zone" autocomplete="off">
+        <button type="submit">Set</button>
+      </form>
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="empty">No networks discovered yet -- click "Refresh networks" above.</td></tr>
+  {% endfor %}
+  </tbody>
+  </table>
+  </div>
+</div>
+{% else %}
+<p class="empty">No controllers configured yet -- add one below.</p>
+{% endfor %}
+
+<div class="section-head"><h2>Add a controller</h2></div>
+<form method="post" action="/settings/controllers" class="card form-grid">
+  <label>Name <input type="text" name="name" placeholder="Home" required autocomplete="off"></label>
+  <label>Base URL <input type="text" name="base_url" placeholder="https://192.168.1.1" required autocomplete="url" inputmode="url"></label>
+  <label>Username <input type="text" name="username" autocomplete="username"></label>
+  <label>Password <input type="password" name="password" autocomplete="new-password"></label>
+  <label>Site <input type="text" name="site" placeholder="default" autocomplete="off"></label>
+  <label>Default zone <input type="text" name="default_zone" list="zone-options" placeholder="lan.example.com" autocomplete="off"></label>
+  <label class="checkbox"><input type="checkbox" name="insecure_skip_verify"> Skip TLS verification (usually needed for a UDM's self-signed cert)</label>
+  <div class="actions">
+    <button type="submit">Add controller</button>
+  </div>
+</form>
+{% endblock %}

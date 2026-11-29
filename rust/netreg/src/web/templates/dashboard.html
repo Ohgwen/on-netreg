@@ -1,0 +1,175 @@
+{% extends "layout.html" %}
+{% block content %}
+<div class="page-head">
+  <h1>Devices</h1>
+  <div class="page-actions">
+    <a class="button" href="/register">Register device</a>
+    <form method="post" action="/sync">
+      <button type="submit">Sync now</button>
+    </form>
+    <form method="post" action="/sync/ptr">
+      <button type="submit" title="Point each published address's PTR record at its current hostname">Repair reverse DNS</button>
+    </form>
+    <form method="post" action="/sync/records">
+      <button type="submit" title="Recreate any address record netreg expects but Technitium is missing or has wrong">Repair DNS records</button>
+    </form>
+  </div>
+</div>
+{% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+<form method="get" action="/" class="filter-form">
+  <label class="visually-hidden" for="search">Search devices</label>
+  <input type="text" id="search" name="q" placeholder="Search hostname, MAC, IP..." value="{{ search }}">
+  <label class="visually-hidden" for="filter-network">Filter by network</label>
+  <select id="filter-network" name="network">
+    <option value="" {% if filter_network == "" %}selected{% endif %}>All networks</option>
+    {% for n in network_options %}
+    <option value="{{ n.value }}" {% if n.selected %}selected{% endif %}>{{ n.label }}</option>
+    {% endfor %}
+    <option value="none" {% if filter_network == "none" %}selected{% endif %}>No known network</option>
+  </select>
+  {% if console_options %}
+  <label class="visually-hidden" for="filter-console">Filter by UniFi console</label>
+  <select id="filter-console" name="console">
+    <option value="" {% if filter_console == "" %}selected{% endif %}>All consoles</option>
+    {% for c in console_options %}
+    <option value="{{ c.value }}" {% if c.selected %}selected{% endif %}>{{ c.label }}</option>
+    {% endfor %}
+  </select>
+  {% endif %}
+  <label class="visually-hidden" for="filter-zone">Filter by zone</label>
+  <select id="filter-zone" name="zone">
+    <option value="" {% if filter_zone == "" %}selected{% endif %}>All zones</option>
+    {% for z in zone_options %}
+    <option value="{{ z.value }}" {% if z.selected %}selected{% endif %}>{{ z.label }}</option>
+    {% endfor %}
+  </select>
+  <details class="more-filters">
+    <summary>&#9656; more filters</summary>
+    <div class="more-filters-body">
+      <label class="visually-hidden" for="created-from">Created from</label>
+      <input type="date" id="created-from" name="created_from" title="Created from" value="{{ filter_created_from }}">
+      <label class="visually-hidden" for="created-to">Created to</label>
+      <input type="date" id="created-to" name="created_to" title="Created to" value="{{ filter_created_to }}">
+      <label class="visually-hidden" for="seen-from">Last seen from</label>
+      <input type="date" id="seen-from" name="seen_from" title="Last seen from" value="{{ filter_seen_from }}">
+      <label class="visually-hidden" for="seen-to">Last seen to</label>
+      <input type="date" id="seen-to" name="seen_to" title="Last seen to" value="{{ filter_seen_to }}">
+    </div>
+  </details>
+  <input type="hidden" name="sort" value="{{ sort }}">
+  <input type="hidden" name="dir" value="{{ dir }}">
+  <input type="hidden" name="page_size" value="{{ page_size }}">
+  <button type="submit">Filter</button>
+  {% if search or filter_console or filter_network or filter_zone or filter_created_from or filter_created_to or filter_seen_from or filter_seen_to %}<a href="/">Clear</a>{% endif %}
+</form>
+
+{% macro sort_th(key, label, extra_attrs) %}<th{{ extra_attrs|safe }} class="sortable{% if sort == key %} sort-{{ dir }}{% endif %}"><a href="?{{ filter_qs }}sort={{ key }}&dir={% if sort == key and dir == "asc" %}desc{% else %}asc{% endif %}&page_size={{ page_size }}">{{ label }}</a></th>{% endmacro %}
+
+<form method="post" action="/devices/bulk" id="bulk-form">
+<div class="datatable" data-datatable data-server-driven data-storage-key="devices" data-export-url="/devices/export.csv?{{ filter_qs }}">
+<div class="table-wrap">
+<table class="devices" id="devices-table">
+<thead>
+<tr>
+  <th class="no-sort no-export col-check"><input type="checkbox" id="select-all" aria-label="Select all devices"></th>
+  {{ sort_th("hostname", "Hostname", ' data-key="hostname"') }}
+  {{ sort_th("ip", "IP", ' data-key="ip"') }}
+  <th data-key="ipv6" class="no-sort">IPv6</th>
+  <th data-key="console" class="no-sort">Console</th>
+  <th data-key="network" class="no-sort">Network</th>
+  <th data-key="conn" data-default-hidden="1" class="no-sort">Connection</th>
+  <th data-key="lease" class="no-sort">Lease</th>
+  {{ sort_th("owner", "Owner", (' data-key="owner"' ~ (' data-default-hidden="1"' if not ldap_enabled else ""))) }}
+  {{ sort_th("mac", "MAC", ' data-key="mac"') }}
+  {{ sort_th("lastseen", "Last seen", ' data-key="lastseen"') }}
+  <th data-key="synced" class="no-sort">Synced</th>
+  <th data-key="override" class="no-sort no-export">Override</th>
+  <th class="no-sort no-export"></th>
+  <th class="no-sort no-export"></th>
+</tr>
+</thead>
+<tbody>
+{% for d in devices %}
+<tr class="{% if d.excluded %}excluded{% endif %}{% if not d.dns_record_synced %} unsynced{% endif %}">
+  <td class="col-check"><input type="checkbox" class="row-select" value="{{ d.id }}" aria-label="Select {{ d.effective_hostname }}"></td>
+  <td><a href="/devices/{{ d.id }}" class="mono">{{ d.fqdn }}</a></td>
+  <td class="mono">{{ d.ip_address }}</td>
+  <td class="mono">{% if d.ipv6_address %}{{ d.ipv6_address }}{% else %}<span class="badge badge-muted">&mdash;</span>{% endif %}</td>
+  <td>{% if d.controller_name %}{{ d.controller_name }}{% else %}<span class="badge badge-muted">&mdash;</span>{% endif %}</td>
+  <td>{% if d.network %}<span{% if d.unifi_network_name and d.unifi_network_name != d.network.name %} title="UniFi reports {{ d.unifi_network_name }}"{% endif %}>{{ d.network.name }}</span>{% else %}<span class="badge badge-muted" title="{% if d.unifi_network_name %}UniFi reports {{ d.unifi_network_name }}; {% endif %}no known subnet contains this address">&mdash;</span>{% endif %}</td>
+  <td>
+    {% if d.essid %}<span title="Wi-Fi: {{ d.essid }} ({{ d.radio_proto }}){% if d.signal %}, {{ d.signal }} dBm{% endif %}">{{ d.essid }}{% if d.signal %} · {{ d.signal }} dBm{% endif %}</span>
+    {% elif d.sw_port %}<span title="Wired, switch port {{ d.sw_port }}">port {{ d.sw_port }}</span>
+    {% else %}<span class="badge badge-muted">&mdash;</span>{% endif %}
+    {% if d.blocked %}<span class="badge badge-error" title="Blocked by UniFi controller">blocked</span>{% endif %}
+  </td>
+  <td>
+    {% if d.address_mode == "static" %}<span class="badge badge-muted">static</span>
+    {% elif d.is_fixed_ip %}<span class="badge badge-muted">reserved</span>
+    {% elif d.lease_estimated_expiry_display %}<span class="badge badge-muted" title="estimated from last seen + the network's configured DHCP lease time">DHCP · est. {{ d.lease_estimated_expiry_display }}</span>
+    {% else %}<span class="badge badge-muted">DHCP</span>{% endif %}
+  </td>
+  <td>{% if d.owner_username %}<a href="/users/{{ d.owner_username }}" title="{{ d.owner_email }}">{% if d.owner_name %}{{ d.owner_name }}{% else %}{{ d.owner_username }}{% endif %}</a>{% endif %}</td>
+  <td class="mono">{{ d.mac }}</td>
+  <td>{% if d.last_seen_display %}{{ d.last_seen_display }}{% else %}<span class="badge badge-muted" title="registered, not connected yet">never</span>{% endif %}</td>
+  <td>
+    {% if d.identity_name %}<span class="badge badge-muted" title="this MAC's own record is suppressed -- {{ d.identity_name }} speaks for it">part of {{ d.identity_name }}</span>
+    {% elif d.excluded %}<span class="badge badge-muted">excluded</span>
+    {% elif d.dns_record_synced %}<span class="badge badge-ok">synced</span>
+    {% elif not d.ip_address %}<span class="badge badge-muted" title="{% if d.controller_id %}no DNS record until it has an address{% else %}registered; waiting for its first connection{% endif %}">{% if d.controller_id %}no IP{% else %}pre-registered{% endif %}</span>
+    {% else %}<span class="badge badge-error" title="{{ d.last_sync_error }}">error</span>{% endif %}
+    {% if d.private_mac %}<span class="badge badge-warn" title="Locally administered (randomized/private) MAC address -- not synced automatically since it's typically reassigned on every reconnect. Click Include to sync anyway.">private MAC</span>{% endif %}
+  </td>
+  <td>
+    <form method="post" action="/devices/{{ d.id }}/override" class="inline">
+      <label class="visually-hidden" for="hostname-{{ d.id }}">Hostname override for {{ d.effective_hostname }}</label>
+      <input type="text" id="hostname-{{ d.id }}" name="hostname" placeholder="(auto)" value="{{ d.override_value }}" autocomplete="off">
+      <button type="submit">Set</button>
+    </form>
+  </td>
+  <td>
+    <form method="post" action="/devices/{{ d.id }}/exclude" class="inline">
+      <button type="submit" aria-label="{% if d.excluded %}Include{% else %}Exclude{% endif %} {{ d.effective_hostname }}">{% if d.excluded %}Include{% else %}Exclude{% endif %}</button>
+    </form>
+  </td>
+  <td>
+    <form method="post" action="/devices/{{ d.id }}/forget" class="inline" onsubmit="return confirm('Forget this device and remove its DNS record?');">
+      <button type="submit" class="danger" aria-label="Forget {{ d.effective_hostname }}">Forget</button>
+    </form>
+  </td>
+</tr>
+{% else %}
+<tr><td colspan="15" class="empty">No devices yet. Try "Sync now" or wait for the next poll.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+<div class="dt-pager">
+  <span class="dt-info">Showing {{ page_start }} to {{ page_end }} of {{ total_count }} entries</span>
+  <span class="dt-pagesize">Rows:
+    {% for n in [10, 20, 50, 100, 200] %}{% if n == page_size %}<strong>{{ n }}</strong>{% else %}<a href="?{{ filter_qs }}sort={{ sort }}&dir={{ dir }}&page_size={{ n }}">{{ n }}</a>{% endif %} {% endfor %}
+  </span>
+  <div class="dt-nav">
+    {% if page > 1 %}<a class="button" href="?{{ filter_qs }}sort={{ sort }}&dir={{ dir }}&page_size={{ page_size }}&page={{ page - 1 }}">Prev</a>{% else %}<span class="button" aria-disabled="true">Prev</span>{% endif %}
+    <span class="dt-page-label">Page {{ page }} of {{ total_pages }}</span>
+    {% if page < total_pages %}<a class="button" href="?{{ filter_qs }}sort={{ sort }}&dir={{ dir }}&page_size={{ page_size }}&page={{ page + 1 }}">Next</a>{% else %}<span class="button" aria-disabled="true">Next</span>{% endif %}
+  </div>
+</div>
+</div>
+<div class="bulk-bar" id="bulk-bar" hidden>
+  <input type="hidden" name="ids" id="bulk-ids-input">
+  <span id="bulk-count"></span>
+  <button type="submit" name="action" value="include">Include</button>
+  <button type="submit" name="action" value="exclude">Exclude</button>
+  {% if ldap_enabled %}
+  <label class="visually-hidden" for="bulk-owner">Username to assign</label>
+  <input type="text" id="bulk-owner" name="owner" placeholder="assign to user…" list="bulk-owner-options" data-user-search autocomplete="off">
+  <datalist id="bulk-owner-options"></datalist>
+  <button type="submit" name="action" value="assign">Assign</button>
+  <button type="submit" name="action" value="unassign">Unassign</button>
+  {% endif %}
+  <button type="submit" class="danger" name="action" value="forget" onclick="return confirm('Forget all selected devices and remove their DNS records?');">Forget</button>
+</div>
+</form>
+<script src="/static/tables.js"></script>
+{% endblock %}

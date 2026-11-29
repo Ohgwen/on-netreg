@@ -1,0 +1,38 @@
+{% extends "layout.html" %}
+{% block content %}
+<div class="page-head">
+  <h1>Register device</h1>
+  <a href="/">&larr; Back to devices</a>
+</div>
+{% if form_error %}<p class="flash error" role="alert">{{ form_error }}</p>{% endif %}
+<div class="card">
+  <p class="empty">Reserve a hostname for a MAC address before the device connects; its DNS record is created the first time it gets an address. If the MAC is already known, this changes its hostname and updates the existing record.</p>
+  <form method="post" action="/register" class="form-grid">
+    <label>MAC address <input type="text" name="mac" value="{{ form_mac }}" placeholder="aa:bb:cc:dd:ee:ff" required autocomplete="off" spellcheck="false"></label>
+    <label>Hostname <input type="text" name="hostname" value="{{ form_host }}" placeholder="printer-2f" required autocomplete="off" spellcheck="false"></label>
+    <label>Zone
+      <input type="text" name="zone" value="{{ form_zone }}" list="zone-options" placeholder="(automatic — by network)" autocomplete="off" spellcheck="false">
+      <datalist id="zone-options">{% for z in reg_zones %}<option value="{{ z }}">{% endfor %}</datalist>
+    </label>
+    <label>Operating system (optional) <input type="text" name="os" value="{{ form_os }}" maxlength="100" placeholder="e.g. Windows 11, iOS 18" autocomplete="off"></label>
+    <label>Description (optional) <textarea name="description" rows="3" maxlength="500" placeholder="What is it, where is it, who is it for?">{{ form_desc }}</textarea></label>
+    <label>Addressing
+      <select name="mode">
+        <option value="dhcp"{% if form_mode == "dhcp" or form_mode == "" %} selected{% endif %}>DHCP</option>
+        <option value="reserved"{% if form_mode == "reserved" %} selected{% endif %}>DHCP reserved (fixed IP in UniFi)</option>
+        <option value="static"{% if form_mode == "static" %} selected{% endif %}>Static (set on the device)</option>
+      </select>
+    </label>
+    <label>IP address (reserved or static only) <input type="text" name="ip" value="{{ form_ip }}" placeholder="10.200.60.50" autocomplete="off" inputmode="decimal" spellcheck="false"></label>
+    {% if ldap_enabled %}
+    <label>Assign to user (optional)
+      <input type="text" name="owner" value="{{ form_owner }}" list="owner-options" data-user-search autocomplete="off">
+      <datalist id="owner-options"></datalist>
+    </label>
+    {% endif %}
+    <div class="actions">
+      <button type="submit">Register</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

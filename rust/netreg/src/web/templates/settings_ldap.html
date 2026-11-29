@@ -1,0 +1,119 @@
+{% extends "layout.html" %}
+{% block content %}
+<h1>Settings</h1>
+<nav class="subnav">
+  <a href="/settings/">General</a>
+  <a href="/settings/networks">Networks</a>
+  <a href="/settings/controllers">UniFi Controllers</a>
+  <a href="/settings/technitium">Technitium</a>
+  <a href="/settings/ldap" class="active">LDAP/FreeIPA</a>
+  <a href="/settings/oauth">OAuth/OIDC</a>
+  <a href="/settings/zones">Zones</a>
+  <a href="/settings/identities">Identities</a>
+  <a href="/settings/api-keys">API Keys</a>
+</nav>
+{% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+
+<form method="post" action="/settings/ldap" class="card form-grid">
+  {% if ldap_overrides %}<p class="hint"><span class="badge badge-warn">config.yaml override</span> {{ ldap_overrides|join(", ") }} {{ "is" if ldap_overrides|length == 1 else "are" }} (at least partly) set in config.yaml/env; those fields can't be changed here.</p>{% endif %}
+  <p class="hint">An empty URL disables LDAP/FreeIPA directory lookups entirely -- device owner search, the Users page, and FreeIPA host linking all stay off until this is configured.</p>
+
+  <h2>Connection</h2>
+  <label>URL
+    <input type="text" name="url" value="{{ ldap.url }}" placeholder="ldaps://ipa.example.com:636" autocomplete="off">
+  </label>
+  <label>Bind DN
+    <input type="text" name="bind_dn" value="{{ ldap.bind_dn }}" placeholder="uid=netreg,cn=users,cn=accounts,dc=example,dc=com" autocomplete="off">
+  </label>
+  <label>Bind password
+    <input type="password" name="bind_password" placeholder="(unchanged)" autocomplete="new-password">
+  </label>
+  <p class="hint">Leave blank to keep the currently stored password.</p>
+  <label>Base DN
+    <input type="text" name="base_dn" value="{{ ldap.base_dn }}" placeholder="cn=users,cn=accounts,dc=example,dc=com" autocomplete="off">
+  </label>
+  <label class="checkbox"><input type="checkbox" name="start_tls" {% if ldap.start_tls %}checked{% endif %}> Start TLS (upgrades a plain ldap:// connection before binding)</label>
+  <label class="checkbox"><input type="checkbox" name="insecure_skip_verify" {% if ldap.insecure_skip_verify %}checked{% endif %}> Skip TLS verification</label>
+  <label>Timeout
+    <input type="text" name="timeout" value="{{ timeout_display }}" placeholder="10s" autocomplete="off">
+  </label>
+
+  <h2>User attributes</h2>
+  <label>User filter
+    <input type="text" name="user_filter" value="{{ ldap.user_filter }}" placeholder="(objectClass=person)" autocomplete="off">
+  </label>
+  <label>Username attribute
+    <input type="text" name="username_attr" value="{{ ldap.username_attr }}" placeholder="uid" autocomplete="off">
+  </label>
+  <label>Display name attribute
+    <input type="text" name="display_name_attr" value="{{ ldap.display_name_attr }}" placeholder="cn" autocomplete="off">
+  </label>
+  <label>Mail attribute
+    <input type="text" name="mail_attr" value="{{ ldap.mail_attr }}" placeholder="mail" autocomplete="off">
+  </label>
+  <label>Phone attribute
+    <input type="text" name="phone_attr" value="{{ ldap.phone_attr }}" autocomplete="off">
+  </label>
+  <label>Mobile attribute
+    <input type="text" name="mobile_attr" value="{{ ldap.mobile_attr }}" autocomplete="off">
+  </label>
+  <label>Title attribute
+    <input type="text" name="title_attr" value="{{ ldap.title_attr }}" autocomplete="off">
+  </label>
+  <label>Department attribute
+    <input type="text" name="department_attr" value="{{ ldap.department_attr }}" autocomplete="off">
+  </label>
+  <label>Street attribute
+    <input type="text" name="street_attr" value="{{ ldap.street_attr }}" autocomplete="off">
+  </label>
+  <label>City attribute
+    <input type="text" name="city_attr" value="{{ ldap.city_attr }}" autocomplete="off">
+  </label>
+  <label>State attribute
+    <input type="text" name="state_attr" value="{{ ldap.state_attr }}" autocomplete="off">
+  </label>
+  <label>Postal code attribute
+    <input type="text" name="postal_code_attr" value="{{ ldap.postal_code_attr }}" autocomplete="off">
+  </label>
+  <label>Manager attribute
+    <input type="text" name="manager_attr" value="{{ ldap.manager_attr }}" autocomplete="off">
+  </label>
+  <label>Member-of attribute
+    <input type="text" name="memberof_attr" value="{{ ldap.memberof_attr }}" placeholder="memberOf" autocomplete="off">
+  </label>
+  <p class="hint">Used only by the user/host profile cache (the Users page). Leave any of these blank to skip that piece of info.</p>
+
+  <h2>Host linking</h2>
+  <label>Hosts base DN
+    <input type="text" name="hosts_base_dn" value="{{ ldap.hosts_base_dn }}" placeholder="cn=computers,cn=accounts,dc=example,dc=com" autocomplete="off">
+  </label>
+  <p class="hint">Blank disables FreeIPA host linking entirely -- a device's host entry is looked up by matching its FQDN.</p>
+  <label>Host object class filter
+    <input type="text" name="host_object_class" value="{{ ldap.host_object_class }}" placeholder="(objectClass=ipahost)" autocomplete="off">
+  </label>
+  <label>Host FQDN attribute
+    <input type="text" name="host_fqdn_attr" value="{{ ldap.host_fqdn_attr }}" placeholder="fqdn" autocomplete="off">
+  </label>
+  <label>Host MAC address attribute
+    <input type="text" name="host_macaddress_attr" value="{{ ldap.host_macaddress_attr }}" placeholder="macAddress" autocomplete="off">
+  </label>
+  <label>Host description attribute
+    <input type="text" name="host_description_attr" value="{{ ldap.host_description_attr }}" placeholder="description" autocomplete="off">
+  </label>
+  <label>Host member-of attribute
+    <input type="text" name="host_memberof_attr" value="{{ ldap.host_memberof_attr }}" placeholder="memberOf" autocomplete="off">
+  </label>
+
+  <h2>FreeIPA links/sync</h2>
+  <label>FreeIPA WebUI base URL
+    <input type="text" name="web_url" value="{{ ldap.web_url }}" placeholder="https://ipa.example.com" autocomplete="url" inputmode="url">
+  </label>
+  <p class="hint">Blank just means no "View in FreeIPA" link is shown; the cached profile data still displays.</p>
+  <label>Cache sync interval
+    <input type="text" name="cache_sync_interval" value="{{ cache_sync_display }}" placeholder="1h" autocomplete="off">
+  </label>
+  <p class="hint">How often the user/host profile cache refreshes.</p>
+
+  <button type="submit">Save</button>
+</form>
+{% endblock %}

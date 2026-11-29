@@ -1,0 +1,676 @@
+use sea_orm_migration::prelude::*;
+
+#[derive(DeriveMigrationName)]
+pub struct Migration;
+
+#[async_trait::async_trait]
+impl MigrationTrait for Migration {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .create_table(
+                Table::create()
+                    .table(Device::Table)
+                    .if_not_exists()
+                    .col(
+                        ColumnDef::new(Device::Id)
+                            .integer()
+                            .not_null()
+                            .auto_increment()
+                            .primary_key(),
+                    )
+                    .col(
+                        ColumnDef::new(Device::Mac)
+                            .string_len(17)
+                            .not_null()
+                            .unique_key(),
+                    )
+                    .col(ColumnDef::new(Device::Hostname).string_len(63).not_null())
+                    .col(ColumnDef::new(Device::UnifiName).string_len(255).not_null().default(""))
+                    .col(ColumnDef::new(Device::OverrideHostname).string_len(63))
+                    .col(ColumnDef::new(Device::IpAddress).string_len(45).not_null().default(""))
+                    .col(ColumnDef::new(Device::ControllerId).integer().not_null())
+                    .col(ColumnDef::new(Device::IdentityId).integer())
+                    .col(ColumnDef::new(Device::NetworkId).integer())
+                    .col(ColumnDef::new(Device::UnifiNetworkName).text().not_null().default(""))
+                    .col(ColumnDef::new(Device::Essid).text().not_null().default(""))
+                    .col(ColumnDef::new(Device::RadioProto).text().not_null().default(""))
+                    .col(ColumnDef::new(Device::Signal).integer().not_null().default(0))
+                    .col(ColumnDef::new(Device::SwPort).integer().not_null().default(0))
+                    .col(ColumnDef::new(Device::UptimeSeconds).integer().not_null().default(0))
+                    .col(ColumnDef::new(Device::RxBytes).big_integer().not_null().default(0))
+                    .col(ColumnDef::new(Device::TxBytes).big_integer().not_null().default(0))
+                    .col(ColumnDef::new(Device::Blocked).boolean().not_null().default(false))
+                    .col(ColumnDef::new(Device::Zone).text().not_null().default(""))
+                    .col(ColumnDef::new(Device::IsFixedIp).boolean().not_null().default(false))
+                    .col(
+                        ColumnDef::new(Device::AddressMode)
+                            .string_len(16)
+                            .not_null()
+                            .default("dhcp"),
+                    )
+                    .col(ColumnDef::new(Device::AssignedIp).string_len(45).not_null().default(""))
+                    .col(ColumnDef::new(Device::LeaseEstimatedExpiry).timestamp_with_time_zone())
+                    .col(ColumnDef::new(Device::Registered).boolean().not_null().default(false))
+                    .col(ColumnDef::new(Device::RegisteredBy).string_len(255).not_null().default(""))
+                    .col(ColumnDef::new(Device::ZoneOverride).text().not_null().default(""))
+                    .col(ColumnDef::new(Device::Os).string_len(100).not_null().default(""))
+                    .col(ColumnDef::new(Device::Description).string_len(500).not_null().default(""))
+                    .col(ColumnDef::new(Device::OwnerUsername).string_len(255).not_null().default(""))
+                    .col(ColumnDef::new(Device::OwnerName).string_len(255).not_null().default(""))
+                    .col(ColumnDef::new(Device::OwnerEmail).string_len(255).not_null().default(""))
+                    .col(ColumnDef::new(Device::Excluded).boolean().not_null().default(false))
+                    .col(ColumnDef::new(Device::Managed).boolean().not_null().default(false))
+                    .col(ColumnDef::new(Device::DnsRecordSynced).boolean().not_null().default(false))
+                    .col(ColumnDef::new(Device::LastSyncError).text().not_null().default(""))
+                    .col(ColumnDef::new(Device::FirstSeen).timestamp_with_time_zone().not_null())
+                    .col(ColumnDef::new(Device::LastSeen).timestamp_with_time_zone().not_null())
+                    .col(ColumnDef::new(Device::CreatedAt).timestamp_with_time_zone().not_null())
+                    .col(ColumnDef::new(Device::UpdatedAt).timestamp_with_time_zone().not_null())
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .create_index(
+                Index::create()
+                    .if_not_exists()
+                    .name("idx_device_controller_id")
+                    .table(Device::Table)
+                    .col(Device::ControllerId)
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .create_index(
+                Index::create()
+                    .if_not_exists()
+                    .name("idx_device_identity_id")
+                    .table(Device::Table)
+                    .col(Device::IdentityId)
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .create_index(
+                Index::create()
+                    .if_not_exists()
+                    .name("idx_device_last_seen")
+                    .table(Device::Table)
+                    .col(Device::LastSeen)
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .create_index(
+                Index::create()
+                    .if_not_exists()
+                    .name("idx_device_owner_username")
+                    .table(Device::Table)
+                    .col(Device::OwnerUsername)
+                    .to_owned(),
+            )
+            .await?;
+
+        manager
+            .create_table(
+                Table::create()
+                    .table(DeviceAlias::Table)
+                    .if_not_exists()
+                    .col(
+                        ColumnDef::new(DeviceAlias::Id)
+                            .integer()
+                            .not_null()
+                            .auto_increment()
+                            .primary_key(),
+                    )
+                    .col(ColumnDef::new(DeviceAlias::DeviceId).integer().not_null())
+                    .col(ColumnDef::new(DeviceAlias::Label).string_len(253).not_null())
+                    .col(ColumnDef::new(DeviceAlias::Zone).text().not_null().default(""))
+                    .col(ColumnDef::new(DeviceAlias::Synced).boolean().not_null().default(false))
+                    .col(ColumnDef::new(DeviceAlias::SyncedName).text().not_null().default(""))
+                    .col(ColumnDef::new(DeviceAlias::SyncedTarget).text().not_null().default(""))
+                    .col(ColumnDef::new(DeviceAlias::SyncedZone).text().not_null().default(""))
+                    .col(ColumnDef::new(DeviceAlias::LastSyncError).text().not_null().default(""))
+                    .col(ColumnDef::new(DeviceAlias::CreatedBy).text().not_null().default(""))
+                    .col(ColumnDef::new(DeviceAlias::CreatedAt).timestamp_with_time_zone().not_null())
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .create_index(
+                Index::create()
+                    .if_not_exists()
+                    .name("idx_device_alias_device_id")
+                    .table(DeviceAlias::Table)
+                    .col(DeviceAlias::DeviceId)
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .create_index(
+                Index::create()
+                    .if_not_exists()
+                    .name("idx_alias_device_label_zone")
+                    .table(DeviceAlias::Table)
+                    .col(DeviceAlias::DeviceId)
+                    .col(DeviceAlias::Label)
+                    .col(DeviceAlias::Zone)
+                    .unique()
+                    .to_owned(),
+            )
+            .await?;
+
+        manager
+            .create_table(
+                Table::create()
+                    .table(SyncEvent::Table)
+                    .if_not_exists()
+                    .col(
+                        ColumnDef::new(SyncEvent::Id)
+                            .integer()
+                            .not_null()
+                            .auto_increment()
+                            .primary_key(),
+                    )
+                    .col(ColumnDef::new(SyncEvent::DeviceId).integer())
+                    .col(ColumnDef::new(SyncEvent::Mac).string_len(17).not_null().default(""))
+                    .col(ColumnDef::new(SyncEvent::Action).string_len(32).not_null())
+                    .col(ColumnDef::new(SyncEvent::Detail).text().not_null().default(""))
+                    .col(ColumnDef::new(SyncEvent::Success).boolean().not_null())
+                    .col(
+                        ColumnDef::new(SyncEvent::Actor)
+                            .string_len(255)
+                            .not_null()
+                            .default("system"),
+                    )
+                    .col(ColumnDef::new(SyncEvent::CreatedAt).timestamp_with_time_zone().not_null())
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .create_index(
+                Index::create()
+                    .if_not_exists()
+                    .name("idx_sync_event_mac")
+                    .table(SyncEvent::Table)
+                    .col(SyncEvent::Mac)
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .create_index(
+                Index::create()
+                    .if_not_exists()
+                    .name("idx_sync_event_actor")
+                    .table(SyncEvent::Table)
+                    .col(SyncEvent::Actor)
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .create_index(
+                Index::create()
+                    .if_not_exists()
+                    .name("idx_sync_event_created_at")
+                    .table(SyncEvent::Table)
+                    .col(SyncEvent::CreatedAt)
+                    .to_owned(),
+            )
+            .await?;
+
+        manager
+            .create_table(
+                Table::create()
+                    .table(UnifiController::Table)
+                    .if_not_exists()
+                    .col(
+                        ColumnDef::new(UnifiController::Id)
+                            .integer()
+                            .not_null()
+                            .auto_increment()
+                            .primary_key(),
+                    )
+                    .col(
+                        ColumnDef::new(UnifiController::Name)
+                            .string_len(100)
+                            .not_null()
+                            .unique_key(),
+                    )
+                    .col(ColumnDef::new(UnifiController::BaseUrl).text().not_null())
+                    .col(ColumnDef::new(UnifiController::Username).text().not_null().default(""))
+                    .col(ColumnDef::new(UnifiController::PasswordEncrypted).text().not_null().default(""))
+                    .col(
+                        ColumnDef::new(UnifiController::Site)
+                            .text()
+                            .not_null()
+                            .default("default"),
+                    )
+                    .col(
+                        ColumnDef::new(UnifiController::InsecureSkipVerify)
+                            .boolean()
+                            .not_null()
+                            .default(false),
+                    )
+                    .col(ColumnDef::new(UnifiController::DefaultZone).text().not_null().default(""))
+                    .col(ColumnDef::new(UnifiController::Enabled).boolean().not_null().default(true))
+                    .col(ColumnDef::new(UnifiController::CreatedAt).timestamp_with_time_zone().not_null())
+                    .col(ColumnDef::new(UnifiController::UpdatedAt).timestamp_with_time_zone().not_null())
+                    .to_owned(),
+            )
+            .await?;
+
+        manager
+            .create_table(
+                Table::create()
+                    .table(UnifiNetwork::Table)
+                    .if_not_exists()
+                    .col(
+                        ColumnDef::new(UnifiNetwork::Id)
+                            .integer()
+                            .not_null()
+                            .auto_increment()
+                            .primary_key(),
+                    )
+                    .col(ColumnDef::new(UnifiNetwork::ControllerId).integer().not_null())
+                    .col(ColumnDef::new(UnifiNetwork::UnifiNetworkId).string_len(64).not_null())
+                    .col(ColumnDef::new(UnifiNetwork::Manual).boolean().not_null().default(false))
+                    .col(ColumnDef::new(UnifiNetwork::Name).text().not_null().default(""))
+                    .col(ColumnDef::new(UnifiNetwork::Vlan).integer().not_null().default(0))
+                    .col(ColumnDef::new(UnifiNetwork::IpSubnet).text().not_null().default(""))
+                    .col(
+                        ColumnDef::new(UnifiNetwork::DhcpLeaseTimeSeconds)
+                            .integer()
+                            .not_null()
+                            .default(0),
+                    )
+                    .col(ColumnDef::new(UnifiNetwork::Zone).text().not_null().default(""))
+                    .col(ColumnDef::new(UnifiNetwork::CreatedAt).timestamp_with_time_zone().not_null())
+                    .col(ColumnDef::new(UnifiNetwork::UpdatedAt).timestamp_with_time_zone().not_null())
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .create_index(
+                Index::create()
+                    .if_not_exists()
+                    .name("idx_unifi_network_controller_unifi_id")
+                    .table(UnifiNetwork::Table)
+                    .col(UnifiNetwork::ControllerId)
+                    .col(UnifiNetwork::UnifiNetworkId)
+                    .unique()
+                    .to_owned(),
+            )
+            .await?;
+
+        manager
+            .create_table(
+                Table::create()
+                    .table(TechnitiumSettings::Table)
+                    .if_not_exists()
+                    .col(
+                        ColumnDef::new(TechnitiumSettings::Id)
+                            .integer()
+                            .not_null()
+                            .primary_key(),
+                    )
+                    .col(ColumnDef::new(TechnitiumSettings::BaseUrl).text().not_null().default(""))
+                    .col(ColumnDef::new(TechnitiumSettings::Username).text().not_null().default(""))
+                    .col(
+                        ColumnDef::new(TechnitiumSettings::PasswordEncrypted)
+                            .text()
+                            .not_null()
+                            .default(""),
+                    )
+                    .col(ColumnDef::new(TechnitiumSettings::Ttl).integer().not_null().default(3600))
+                    .col(ColumnDef::new(TechnitiumSettings::CreatePtr).boolean().not_null().default(false))
+                    .col(
+                        ColumnDef::new(TechnitiumSettings::VerifyDnsServer)
+                            .text()
+                            .not_null()
+                            .default(""),
+                    )
+                    .col(ColumnDef::new(TechnitiumSettings::CreatedAt).timestamp_with_time_zone().not_null())
+                    .col(ColumnDef::new(TechnitiumSettings::UpdatedAt).timestamp_with_time_zone().not_null())
+                    .to_owned(),
+            )
+            .await?;
+
+        manager
+            .create_table(
+                Table::create()
+                    .table(AppSettings::Table)
+                    .if_not_exists()
+                    .col(
+                        ColumnDef::new(AppSettings::Id)
+                            .integer()
+                            .not_null()
+                            .primary_key(),
+                    )
+                    .col(ColumnDef::new(AppSettings::DefaultZone).text().not_null().default(""))
+                    .col(ColumnDef::new(AppSettings::FallbackPattern).text().not_null().default(""))
+                    .col(
+                        ColumnDef::new(AppSettings::RemoveAfterAbsenceDays)
+                            .big_integer()
+                            .not_null()
+                            .default(0),
+                    )
+                    .col(
+                        ColumnDef::new(AppSettings::PollIntervalSecs)
+                            .big_integer()
+                            .not_null()
+                            .default(60),
+                    )
+                    .col(ColumnDef::new(AppSettings::CreatedAt).timestamp_with_time_zone().not_null())
+                    .col(ColumnDef::new(AppSettings::UpdatedAt).timestamp_with_time_zone().not_null())
+                    .to_owned(),
+            )
+            .await?;
+
+        manager
+            .create_table(
+                Table::create()
+                    .table(Identity::Table)
+                    .if_not_exists()
+                    .col(
+                        ColumnDef::new(Identity::Id)
+                            .integer()
+                            .not_null()
+                            .auto_increment()
+                            .primary_key(),
+                    )
+                    .col(ColumnDef::new(Identity::Name).string_len(63).not_null())
+                    .col(ColumnDef::new(Identity::OverrideHostname).string_len(63))
+                    .col(ColumnDef::new(Identity::Zone).text().not_null())
+                    .col(ColumnDef::new(Identity::Excluded).boolean().not_null().default(false))
+                    .col(ColumnDef::new(Identity::ActiveMac).string_len(17).not_null().default(""))
+                    .col(ColumnDef::new(Identity::IpAddress).string_len(45).not_null().default(""))
+                    .col(ColumnDef::new(Identity::SyncedHostname).string_len(63).not_null().default(""))
+                    .col(ColumnDef::new(Identity::DnsRecordSynced).boolean().not_null().default(false))
+                    .col(ColumnDef::new(Identity::LastSyncError).text().not_null().default(""))
+                    .col(ColumnDef::new(Identity::LastVerifiedAt).timestamp_with_time_zone())
+                    .col(ColumnDef::new(Identity::LastVerifyError).text().not_null().default(""))
+                    .col(ColumnDef::new(Identity::CreatedAt).timestamp_with_time_zone().not_null())
+                    .col(ColumnDef::new(Identity::UpdatedAt).timestamp_with_time_zone().not_null())
+                    .to_owned(),
+            )
+            .await?;
+
+        manager
+            .create_table(
+                Table::create()
+                    .table(IdentityMember::Table)
+                    .if_not_exists()
+                    .col(
+                        ColumnDef::new(IdentityMember::Id)
+                            .integer()
+                            .not_null()
+                            .auto_increment()
+                            .primary_key(),
+                    )
+                    .col(ColumnDef::new(IdentityMember::IdentityId).integer().not_null())
+                    .col(ColumnDef::new(IdentityMember::Mac).string_len(17).not_null())
+                    .col(ColumnDef::new(IdentityMember::Priority).integer().not_null().default(0))
+                    .col(ColumnDef::new(IdentityMember::Label).string_len(100).not_null().default(""))
+                    .col(ColumnDef::new(IdentityMember::CreatedAt).timestamp_with_time_zone().not_null())
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .create_index(
+                Index::create()
+                    .if_not_exists()
+                    .name("idx_identity_member_identity_id")
+                    .table(IdentityMember::Table)
+                    .col(IdentityMember::IdentityId)
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .create_index(
+                Index::create()
+                    .if_not_exists()
+                    .name("idx_identity_member_mac")
+                    .table(IdentityMember::Table)
+                    .col(IdentityMember::Mac)
+                    .unique()
+                    .to_owned(),
+            )
+            .await?;
+
+        manager
+            .create_table(
+                Table::create()
+                    .table(ApiKey::Table)
+                    .if_not_exists()
+                    .col(
+                        ColumnDef::new(ApiKey::Id)
+                            .integer()
+                            .not_null()
+                            .auto_increment()
+                            .primary_key(),
+                    )
+                    .col(ColumnDef::new(ApiKey::Name).text().not_null())
+                    .col(ColumnDef::new(ApiKey::KeyPrefix).string_len(8).not_null())
+                    .col(
+                        ColumnDef::new(ApiKey::KeyHash)
+                            .string_len(64)
+                            .not_null()
+                            .unique_key(),
+                    )
+                    .col(
+                        ColumnDef::new(ApiKey::Scope)
+                            .string_len(16)
+                            .not_null()
+                            .default("read"),
+                    )
+                    .col(ColumnDef::new(ApiKey::CreatedBy).text().not_null().default(""))
+                    .col(ColumnDef::new(ApiKey::CreatedAt).timestamp_with_time_zone().not_null())
+                    .col(ColumnDef::new(ApiKey::LastUsedAt).timestamp_with_time_zone())
+                    .to_owned(),
+            )
+            .await?;
+
+        Ok(())
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        for table in [
+            ApiKey::Table.into_iden(),
+            IdentityMember::Table.into_iden(),
+            Identity::Table.into_iden(),
+            AppSettings::Table.into_iden(),
+            TechnitiumSettings::Table.into_iden(),
+            UnifiNetwork::Table.into_iden(),
+            UnifiController::Table.into_iden(),
+            SyncEvent::Table.into_iden(),
+            DeviceAlias::Table.into_iden(),
+            Device::Table.into_iden(),
+        ] {
+            manager
+                .drop_table(Table::drop().table(table).to_owned())
+                .await?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(DeriveIden)]
+enum Device {
+    #[sea_orm(iden = "devices")]
+    Table,
+    Id,
+    Mac,
+    Hostname,
+    UnifiName,
+    OverrideHostname,
+    IpAddress,
+    ControllerId,
+    IdentityId,
+    NetworkId,
+    UnifiNetworkName,
+    Essid,
+    RadioProto,
+    Signal,
+    SwPort,
+    UptimeSeconds,
+    RxBytes,
+    TxBytes,
+    Blocked,
+    Zone,
+    IsFixedIp,
+    AddressMode,
+    AssignedIp,
+    LeaseEstimatedExpiry,
+    Registered,
+    RegisteredBy,
+    ZoneOverride,
+    Os,
+    Description,
+    OwnerUsername,
+    OwnerName,
+    OwnerEmail,
+    Excluded,
+    Managed,
+    DnsRecordSynced,
+    LastSyncError,
+    FirstSeen,
+    LastSeen,
+    CreatedAt,
+    UpdatedAt,
+}
+
+#[derive(DeriveIden)]
+enum DeviceAlias {
+    #[sea_orm(iden = "device_aliases")]
+    Table,
+    Id,
+    DeviceId,
+    Label,
+    Zone,
+    Synced,
+    SyncedName,
+    SyncedTarget,
+    SyncedZone,
+    LastSyncError,
+    CreatedBy,
+    CreatedAt,
+}
+
+#[derive(DeriveIden)]
+enum SyncEvent {
+    #[sea_orm(iden = "sync_events")]
+    Table,
+    Id,
+    DeviceId,
+    Mac,
+    Action,
+    Detail,
+    Success,
+    Actor,
+    CreatedAt,
+}
+
+#[derive(DeriveIden)]
+enum UnifiController {
+    #[sea_orm(iden = "unifi_controllers")]
+    Table,
+    Id,
+    Name,
+    BaseUrl,
+    Username,
+    PasswordEncrypted,
+    Site,
+    InsecureSkipVerify,
+    DefaultZone,
+    Enabled,
+    CreatedAt,
+    UpdatedAt,
+}
+
+#[derive(DeriveIden)]
+enum UnifiNetwork {
+    #[sea_orm(iden = "unifi_networks")]
+    Table,
+    Id,
+    ControllerId,
+    UnifiNetworkId,
+    Manual,
+    Name,
+    Vlan,
+    IpSubnet,
+    DhcpLeaseTimeSeconds,
+    Zone,
+    CreatedAt,
+    UpdatedAt,
+}
+
+#[derive(DeriveIden)]
+enum TechnitiumSettings {
+    Table,
+    Id,
+    BaseUrl,
+    Username,
+    PasswordEncrypted,
+    Ttl,
+    CreatePtr,
+    VerifyDnsServer,
+    CreatedAt,
+    UpdatedAt,
+}
+
+#[derive(DeriveIden)]
+enum AppSettings {
+    Table,
+    Id,
+    DefaultZone,
+    FallbackPattern,
+    RemoveAfterAbsenceDays,
+    PollIntervalSecs,
+    CreatedAt,
+    UpdatedAt,
+}
+
+#[derive(DeriveIden)]
+enum Identity {
+    #[sea_orm(iden = "identities")]
+    Table,
+    Id,
+    Name,
+    OverrideHostname,
+    Zone,
+    Excluded,
+    ActiveMac,
+    IpAddress,
+    SyncedHostname,
+    DnsRecordSynced,
+    LastSyncError,
+    LastVerifiedAt,
+    LastVerifyError,
+    CreatedAt,
+    UpdatedAt,
+}
+
+#[derive(DeriveIden)]
+enum IdentityMember {
+    #[sea_orm(iden = "identity_members")]
+    Table,
+    Id,
+    IdentityId,
+    Mac,
+    Priority,
+    Label,
+    CreatedAt,
+}
+
+#[derive(DeriveIden)]
+enum ApiKey {
+    #[sea_orm(iden = "api_keys")]
+    Table,
+    Id,
+    Name,
+    KeyPrefix,
+    KeyHash,
+    Scope,
+    CreatedBy,
+    CreatedAt,
+    LastUsedAt,
+}

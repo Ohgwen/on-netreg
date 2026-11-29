@@ -1,0 +1,59 @@
+{% extends "layout.html" %}
+{% block content %}
+<h1>Settings</h1>
+<nav class="subnav">
+  <a href="/settings/">General</a>
+  <a href="/settings/networks">Networks</a>
+  <a href="/settings/controllers">UniFi Controllers</a>
+  <a href="/settings/technitium">Technitium</a>
+  <a href="/settings/ldap">LDAP/FreeIPA</a>
+  <a href="/settings/oauth">OAuth/OIDC</a>
+  <a href="/settings/zones">Zones</a>
+  <a href="/settings/identities">Identities</a>
+  <a href="/settings/api-keys" class="active">API Keys</a>
+</nav>
+{% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+<p class="hint">Keys authenticate scripts and other callers of /api/v1/.... A key's scope caps what it can do -- read (GET only), device_write (devices, aliases, registration, sync triggers) or admin (everything, including networks/controllers/Technitium/API keys). A key's value is shown once, at creation, and can't be recovered afterwards.</p>
+
+<div class="table-wrap">
+<table class="devices">
+<thead>
+<tr><th>Name</th><th>Scope</th><th>Key</th><th>Created by</th><th>Created</th><th>Last used</th><th></th></tr>
+</thead>
+<tbody>
+{% for k in api_keys %}
+<tr>
+  <td>{{ k.name }}</td>
+  <td class="mono">{{ k.scope }}</td>
+  <td class="mono">{{ k.key_prefix }}&hellip;</td>
+  <td>{{ k.created_by }}</td>
+  <td>{{ k.created_at_display }}</td>
+  <td>{{ k.last_used_at_display|default("") }}</td>
+  <td>
+    <form method="post" action="/settings/api-keys/{{ k.id }}/delete" class="inline" onsubmit="return confirm('Revoke this key? Anything using it will stop working immediately.');"><button type="submit" class="danger">Revoke</button></form>
+  </td>
+</tr>
+{% else %}
+<tr><td colspan="7" class="empty">No API keys yet.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+
+<div class="section-head"><h2>Create a key</h2></div>
+<form method="post" action="/settings/api-keys" class="card form-grid">
+  <label>Name
+    <input type="text" name="name" placeholder="e.g. backup script" required autocomplete="off">
+  </label>
+  <label>Scope
+    <select name="scope" required>
+      <option value="read">read -- GET only</option>
+      <option value="device_write">device_write -- devices, aliases, registration, sync triggers</option>
+      <option value="admin">admin -- everything, including networks/controllers/Technitium/API keys</option>
+    </select>
+  </label>
+  <div class="actions">
+    <button type="submit">Create key</button>
+  </div>
+</form>
+{% endblock %}

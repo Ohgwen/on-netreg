@@ -1,0 +1,217 @@
+{% extends "layout.html" %}
+{% block content %}
+<div class="page-head" data-device-id="{{ device.id }}">
+  <h1 class="mono">{{ device.fqdn }}</h1>
+  <span><a href="/register?mac={{ device.mac }}">Edit registration</a> &middot; <a href="/">&larr; Back to devices</a></span>
+</div>
+{% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+
+<div class="card">
+<table class="detail">
+<tbody>
+<tr><th>MAC</th><td class="mono">{{ device.mac }}</td></tr>
+<tr><th>Owner</th><td>
+  {% if ldap_enabled %}
+  <form method="post" action="/devices/{{ device.id }}/owner" class="inline">
+    <label class="visually-hidden" for="owner">Owner username</label>
+    <input type="text" id="owner" name="owner" value="{{ device.owner_username }}" placeholder="(unassigned)" list="owner-options" data-user-search autocomplete="off">
+    <datalist id="owner-options"></datalist>
+    <button type="submit">Assign</button>
+  </form>
+  {% if device.owner_username %}<a href="/users/{{ device.owner_username }}" class="muted">{{ device.owner_name }}{% if device.owner_email %} &lt;{{ device.owner_email }}&gt;{% endif %}</a>{% endif %}
+  {% elif device.owner_username %}<a href="/users/{{ device.owner_username }}">{{ device.owner_name }} ({{ device.owner_username }})</a>
+  {% else %}<span class="badge badge-muted">LDAP not configured</span>{% endif %}
+</td></tr>
+<tr><th>UniFi name</th><td>{{ device.unifi_name }}</td></tr>
+<tr><th>UniFi console</th><td>{% if device.controller_name %}{{ device.controller_name }}{% else %}<span class="badge badge-muted">not seen by a console yet</span>{% endif %}</td></tr>
+<tr><th>FreeIPA host</th><td>
+  {% if device.ipa_host_url %}<a href="{{ device.ipa_host_url }}" target="_blank" rel="noopener">{{ device.ipa_host_fqdn }}</a>
+  {% elif device.ipa_host_fqdn %}{{ device.ipa_host_fqdn }}
+  {% else %}<span class="badge badge-muted" title="no FreeIPA host entry matches this device's FQDN">not enrolled</span>{% endif %}
+</td></tr>
+<tr><th>Network</th><td>
+  {% if device.network %}{% if is_admin %}<a href="/settings/networks/{{ device.network.id }}">{{ device.network.name }}</a>{% else %}{{ device.network.name }}{% endif %} <span class="mono muted">{{ device.network.ip_subnet }}</span>
+  {% else %}<span class="badge badge-muted" title="the network is decided by which known subnet contains the device's address">no known subnet contains this address</span>{% endif %}
+  {% if device.unifi_network_name and (not device.network or device.unifi_network_name != device.network.name) %}<span class="badge badge-warn" title="UniFi's network label is not used; the device's address decides its network">UniFi reports {{ device.unifi_network_name }}</span>{% endif %}
+</td></tr>
+<tr><th>Zone</th><td class="mono">{{ device.zone }}{% if device.zone_override %} <span class="badge badge-muted" title="pinned at registration; ignores the network's mapped zone">pinned{% if device.zone != device.zone_override %} → {{ device.zone_override }}{% endif %}</span>{% endif %}</td></tr>
+{% if device.os %}<tr><th>OS</th><td>{{ device.os }}</td></tr>{% endif %}
+{% if device.description %}<tr><th>Description</th><td>{{ device.description }}</td></tr>{% endif %}
+<tr><th>IP address</th><td class="mono" id="device-ip">{{ device.ip_address }}</td></tr>
+<tr><th>IPv6 address</th><td class="mono" id="device-ipv6">{% if device.ipv6_address %}{{ device.ipv6_address }}{% else %}<span class="badge badge-muted">none seen</span>{% endif %}</td></tr>
+<tr><th>Addressing</th><td>
+  {% if device.address_mode == "static" %}<span class="badge badge-muted">static</span>
+  {% elif device.is_fixed_ip %}<span class="badge badge-muted">DHCP reserved</span>
+  {% elif device.lease_estimated_expiry_display %}<span class="badge badge-muted" title="estimated from last seen + the network's configured DHCP lease time">DHCP · estimated expiry {{ device.lease_estimated_expiry_display }}</span>
+  {% else %}<span class="badge badge-muted">DHCP (lease time unknown)</span>{% endif %}
+</td></tr>
+{% if device.managed %}<tr><th>Managed</th><td><span class="badge badge-ok" title="DNS is published from its assigned address and never auto-deleted, even while UniFi doesn't report it connected">managed</span></td></tr>{% endif %}
+<tr><th>First seen</th><td>{% if device.first_seen_display %}{{ device.first_seen_display }}{% else %}<span class="badge badge-muted">not connected yet</span>{% endif %}</td></tr>
+<tr><th>Last seen</th><td>{% if device.last_seen_display %}{{ device.last_seen_display }}{% else %}<span class="badge badge-muted">never</span>{% endif %}</td></tr>
+{% if device.registered %}<tr><th>Registered</th><td>by {{ device.registered_by }}</td></tr>{% endif %}
+<tr><th>Status</th><td>
+  {% if device.identity_name %}<span class="badge badge-muted">part of {{ device.identity_name }} -- its own record is suppressed, {{ device.identity_name }} speaks for it</span>
+  {% elif device.excluded %}<span class="badge badge-muted">excluded</span>
+  {% elif device.dns_record_synced %}<span class="badge badge-ok">synced</span>
+  {% elif not device.ip_address %}<span class="badge badge-muted" title="no DNS record until it has an address">no IP</span>
+  {% else %}<span class="badge badge-error" title="{{ device.last_sync_error }}">error</span>{% endif %}
+  {% if device.private_mac %}<span class="badge badge-warn" title="Locally administered (randomized/private) MAC address -- not synced automatically since it's typically reassigned on every reconnect.">private MAC</span>{% endif %}
+</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="section-head">
+  <h2>DNS records</h2>
+  {% if record_needs_repair %}
+  <form method="post" action="/devices/{{ device.id }}/repair" class="inline">
+    <button type="submit" title="Recreate the address record Technitium is missing or has wrong">Repair</button>
+  </form>
+  {% endif %}
+</div>
+<div class="card">
+{% if dns_records_error %}<p class="flash" role="status">Couldn't read records from the DNS server: {{ dns_records_error }}</p>{% endif %}
+<div class="table-wrap">
+<table class="devices">
+<thead><tr><th>Name</th><th>Type</th><th>Value</th><th>TTL</th><th>Status</th><th>Last modified</th><th>Last used</th><th>Comments</th></tr></thead>
+<tbody>
+{% for rec in dns_records %}
+<tr>
+  <td class="mono">{{ rec.name }}</td>
+  <td>{{ rec.type }} <span class="muted">({{ rec.role }})</span></td>
+  {% if rec.missing %}
+  <td class="mono muted">{{ rec.expected }}</td>
+  <td></td>
+  <td><span class="badge badge-error" title="netreg expects this record, but the DNS server doesn't have it">missing</span></td>
+  <td></td><td></td><td></td>
+  {% else %}
+  <td class="mono">{{ rec.value }}</td>
+  <td>{{ rec.ttl }}</td>
+  <td>
+    {% if rec.disabled %}<span class="badge badge-muted">disabled</span>
+    {% elif rec.matches %}<span class="badge badge-ok">ok</span>
+    {% else %}<span class="badge badge-warn" title="netreg expects {{ rec.expected }}">differs</span>{% endif %}
+  </td>
+  <td>{{ rec.modified_display|default("") }}</td>
+  <td>{% if rec.last_used_display %}{{ rec.last_used_display }}{% else %}<span class="muted">never</span>{% endif %}</td>
+  <td>{{ rec.comments }}</td>
+  {% endif %}
+</tr>
+{% else %}
+<tr><td colspan="8" class="empty">{% if device.zone %}No DNS records for this device.{% else %}This device has no zone yet, so it has no DNS records.{% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</div>
+
+<div class="section-head"><h2>Aliases (CNAME)</h2></div>
+<div class="card">
+<table class="detail">
+<tbody>
+{% for a in aliases %}
+<tr>
+  <th class="mono">{{ a.fqdn }}</th>
+  <td>
+    {% if a.synced %}<span class="badge badge-ok">synced</span>
+    {% elif a.last_sync_error %}<span class="badge badge-error" title="{{ a.last_sync_error }}">error</span>
+    {% else %}<span class="badge badge-muted" title="published once the device has a DNS record">pending</span>{% endif %}
+    <form method="post" action="/devices/{{ device.id }}/aliases/{{ a.id }}/delete" class="inline" onsubmit="return confirm('Remove this alias and its DNS record?');">
+      <button type="submit" class="danger" aria-label="Remove alias {{ a.label }}">Remove</button>
+    </form>
+  </td>
+</tr>
+{% else %}
+<tr><td colspan="2" class="empty">No aliases. An alias is an extra name that points at {{ device.effective_hostname }}. Enter a bare name for this device's zone, or a full domain name to place it in another zone.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% if not device.identity_id %}
+<form method="post" action="/devices/{{ device.id }}/aliases" class="inline">
+  <label class="visually-hidden" for="alias-label">New alias</label>
+  <input type="text" id="alias-label" name="label" placeholder="printer  or  printer.other-zone.example.com" size="34" required autocomplete="off" spellcheck="false">
+  <button type="submit">Add alias</button>
+</form>
+{% endif %}
+</div>
+
+<div class="section-head"><h2>Connection</h2></div>
+<div class="card">
+<table class="detail">
+<tbody>
+<tr><th>Access</th><td>
+  {% if device.blocked %}<span class="badge badge-error">blocked by controller</span>{% else %}<span class="badge badge-ok">allowed</span>{% endif %}
+</td></tr>
+{% if device.essid %}
+<tr><th>SSID</th><td>{{ device.essid }}</td></tr>
+<tr><th>Radio</th><td>{{ device.radio_proto }}</td></tr>
+<tr><th>Signal</th><td>{% if device.signal %}{{ device.signal }} dBm{% endif %}</td></tr>
+{% else %}
+<tr><th>Switch port</th><td>{% if device.sw_port %}{{ device.sw_port }}{% endif %}</td></tr>
+{% endif %}
+<tr><th>Uptime</th><td>{{ device.uptime_display|default("") }}</td></tr>
+<tr><th>Data usage</th><td>{{ device.rx_bytes_display }} down / {{ device.tx_bytes_display }} up</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="section-head"><h2>UniFi name</h2></div>
+<form method="post" action="/devices/{{ device.id }}/push-name" class="card">
+  <p>Set this device's name in UniFi to <span class="mono">{{ device.effective_hostname }}</span>{% if device.unifi_name %} (currently <span class="mono">{{ device.unifi_name }}</span>){% endif %}.</p>
+  <div class="actions"><button type="submit"{% if device.unifi_name == device.effective_hostname %} disabled{% endif %}>Push name to UniFi</button></div>
+</form>
+
+<div class="section-head"><h2>Addressing</h2></div>
+<form method="post" action="/devices/{{ device.id }}/addressing" class="card form-grid">
+  <label>Mode
+    <select name="mode">
+      <option value="dhcp"{% if device.address_mode == "dhcp" %} selected{% endif %}>DHCP</option>
+      <option value="reserved"{% if device.address_mode == "reserved" %} selected{% endif %}>DHCP reserved (fixed IP in UniFi)</option>
+      <option value="static"{% if device.address_mode == "static" %} selected{% endif %}>Static (set on the device)</option>
+    </select>
+  </label>
+  <label>IP address (reserved or static)
+    <input type="text" name="ip" value="{% if device.assigned_ip %}{{ device.assigned_ip }}{% else %}{{ device.ip_address }}{% endif %}" placeholder="10.200.60.50" autocomplete="off" inputmode="decimal">
+  </label>
+  <div class="actions"><button type="submit">Save addressing</button></div>
+</form>
+
+<div class="section-head"><h2>Managed</h2></div>
+<form method="post" action="/devices/{{ device.id }}/managed" class="card">
+  {% if device.address_mode == "static" %}
+  <p>{% if device.managed %}DNS is published from its assigned address every sync cycle, even while UniFi doesn't report it connected, and it's never removed for being absent.{% else %}Publish DNS from its assigned address every sync cycle, even while UniFi doesn't report it connected (e.g. a VPN client), and exempt it from absence-based deletion.{% endif %}</p>
+  <div class="actions"><button type="submit">{% if device.managed %}Unmark managed{% else %}Mark managed{% endif %}</button></div>
+  {% else %}
+  <p class="hint">Set this device to static addressing above before marking it managed.</p>
+  {% endif %}
+</form>
+
+<div class="section-head"><h2>History</h2> <span class="muted">updates live</span></div>
+<div class="table-wrap">
+<table class="events">
+<thead>
+<tr>
+  <th>Time</th>
+  <th>Actor</th>
+  <th>Action</th>
+  <th>Result</th>
+  <th>Detail</th>
+</tr>
+</thead>
+<tbody id="device-history-body">
+{% for e in events %}
+<tr class="{% if not e.success %}error{% endif %}">
+  <td>{{ e.created_at_display }}</td>
+  <td>{{ e.actor }}</td>
+  <td>{{ e.action }}</td>
+  <td>{% if e.success %}<span class="badge badge-ok">ok</span>{% else %}<span class="badge badge-error">error</span>{% endif %}</td>
+  <td>{{ e.detail }}</td>
+</tr>
+{% else %}
+<tr><td colspan="5" class="empty">No history for this device yet.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/device.js"></script>{% endblock %}
